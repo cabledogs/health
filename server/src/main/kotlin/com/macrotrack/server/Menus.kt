@@ -1,0 +1,356 @@
+package com.macrotrack.server
+
+import com.macrotrack.core.*
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.*
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.PosixFilePermissions
+import java.security.MessageDigest
+import java.time.Instant
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import java.util.Base64
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+import kotlin.math.ceil
+
+/** A dish, and the day it first showed up if that was after the menu was first read. */
+@Serializable data class Dish(val name: String, val serving: String, val kcal: Double, val carbs: Double, val fat: Double, val protein: Double, val origin: String, val since: String? = null)
+/** What is known about one place. [seen] identifies the page last read, so an unchanged menu isn't read again. */
+@Serializable data class Place(val source: String, val seen: String = "", val checked: String = "", val problem: String? = null, val dishes: List<Dish> = emptyList())
+@Serializable data class Chain(val name: String, val slug: String, val items: Int = 0)
+@Serializable data class MenuState(val day: String = "", val places: Map<String, Place> = emptyMap(), val chains: List<Chain> = emptyList())
+
+/**
+ * Restaurant menus. National chains are looked up live, at most once a day per question. Once a day the server also checks the pages of
+ * local places and the open list of chain menus for changes. Links come only from this file and the owner's menu command, never from the app.
+ */
+class Menus(
+    private val folder: File,
+    http: OkHttpClient,
+    private val gemini: GeminiClient?,
+    private val key: String? = null,
+    private val chainsAt: String = "https://healthyfastfood.org",
+    private val listAt: String = "https://raw.githubusercontent.com/liadeliyahu11/us-restaurant-nutrition-dataset/main/coach-score-items.csv",
+    private val today: () -> LocalDate = LocalDate::now,
+    private val pause: Long = 15_000,
+    homeNetwork: Boolean = false,
+) {
+    private val http = http.newBuilder().callTimeout(90, TimeUnit.SECONDS).addNetworkInterceptor { c ->
+        // A web page must not be able to point the server at devices on the home network.
+        val a = c.connection()!!.socket().inetAddress
+        if (!homeNetwork && (a.isLoopbackAddress || a.isSiteLocalAddress || a.isLinkLocalAddress || a.isAnyLocalAddress)) throw IOException("that address is on the home network")
+        c.proceed(c.request())
+    }.build()
+    private val quick = this.http.newBuilder().callTimeout(10, TimeUnit.SECONDS).build()
+    private val photos = File(folder, "menus").apply { mkdirs() }
+    private val stateFile = File(folder, "menu-state.json")
+    private val linksFile = File(folder, "menu-links.json")
+    private val listFile = File(folder, "menu-chains.tsv")
+    private val nowFile = File(folder, "menu-check-now")
+
+    @Volatile var state: MenuState = readJson(stateFile, MenuState())
+        private set
+    @Volatile private var newer: Map<String, List<Food>> = runCatching { listFile.useLines { LocalFoods.readChains(it) } }.getOrDefault(emptyMap())
+    private var answers = HashMap<String, List<Food>>()
+    private var answersDay = today()
+
+    // ---- Answering the app ----
+
+    fun restaurant(name: String, budget: Macros): List<Food> {
+        for (typos in listOf(false, true)) {
+            val places = state.places.filterValues { it.dishes.isNotEmpty() }
+            LocalFoods.find(name, places.keys, typos)?.let { return places.getValue(it).dishes.map(::food) }
+            val live = LocalFoods.find(name, state.chains.map { it.name }, typos)?.let { n -> live(state.chains.first { it.name == n }, budget) }.orEmpty()
+            val saved = LocalFoods.menu(name, newer, typos)
+            // The live list holds only what fits, so a short one is topped up with the saved menu.
+            if (live.size >= 4) return live
+            if (live.isNotEmpty() || saved.isNotEmpty()) return live.map { it.name.lowercase() }.toSet().let { have -> live + saved.filter { it.name.lowercase() !in have } }
+        }
+        return LocalFoods.typical(name)
+    }
+
+    private fun food(d: Dish) = Food(d.name, d.serving, Macros(d.kcal, d.carbs, d.fat, d.protein), source = "Restaurant menu", note = listOfNotNull(
+        d.since?.takeIf { ChronoUnit.DAYS.between(LocalDate.parse(it), today()) < NEW_DAYS }?.let { "New on the menu." },
+        when (d.origin) { "Published" -> "From the restaurant's own numbers"; "Calories published" -> "Calories are the restaurant's. The rest is Gemini's estimate."; else -> "Gemini's estimate from the menu. The restaurant doesn't publish nutrition." }).joinToString(" "))
+
+    /** HealthyFastFood allows lookups like this but not copying its menus, so answers are kept only for the day. */
+    private fun live(chain: Chain, budget: Macros): List<Food> {
+        fun up(v: Double, step: Int) = (ceil(v.coerceAtLeast(1.0) / step) * step).toInt()
+        val url = "$chainsAt/api/v1/search".toHttpUrl().newBuilder().addQueryParameter("restaurant", chain.slug).addQueryParameter("max_calories", "${up(budget.kcal, 50)}")
+            .addQueryParameter("max_carbs", "${up(budget.carbs, 5)}").addQueryParameter("max_fat", "${up(budget.fat, 5)}").addQueryParameter("sort", "protein").addQueryParameter("limit", "25").build()
+        synchronized(answers) {
+            if (answersDay != today()) { answers.clear(); answersDay = today() }
+            answers[url.toString()]?.let { return it }
+        }
+        return try {
+            val found = Json.parseToJsonElement(text(quick, url, key)).jsonObject.let { it["results"] ?: it["items"] }!!.jsonArray.mapNotNull { e ->
+                val o = e.jsonObject
+                fun n(k: String) = (o[k] as? JsonPrimitive)?.doubleOrNull
+                val m = Macros(n("calories") ?: return@mapNotNull null, n("carbs") ?: return@mapNotNull null, n("fat") ?: return@mapNotNull null, n("protein") ?: return@mapNotNull null)
+                val check = o["verification"] as? JsonObject
+                val on = check?.string("last_verified_at")?.take(10)
+                val dish = o.string("name")?.takeIf { "catering" !in it.lowercase() } ?: return@mapNotNull null
+                Food(dish, o.string("serving_size") ?: "1 item", m, source = LIVE_SOURCE,
+                    note = if (check?.string("verified") == "true") "Checked against the restaurant's own numbers" + (on?.let { " on $it" } ?: "") else "Not checked against the restaurant's guide")
+            }
+            synchronized(answers) { answers[url.toString()] = found }
+            found
+        } catch (e: Exception) { println("Live menu for ${chain.name} failed, using saved menus: ${e.message}"); emptyList() }
+    }
+
+    // ---- The daily check ----
+
+    /** Checks once a minute whether today's check is still to be done, or the owner asked for one. */
+    fun start() = Thread {
+        var minutes = 0; var retries = 0
+        while (true) {
+            try {
+                if (nowFile.delete() || state.day != today().toString()) { check(); minutes = 0; retries = 0 }
+                else if (++minutes >= 60 && retries < 4) { minutes = 0; retries++; retry() }
+            } catch (e: Exception) { println("Menu check failed: $e") }
+            Thread.sleep(60_000)
+        }
+    }.apply { isDaemon = true; name = "menus" }.start()
+
+    /** Tries again what failed, since websites and Gemini are often only briefly unavailable. */
+    fun retry() {
+        if (state.chains.isEmpty()) attempt("list of live menus") { checkChains() }
+        checkPlaces(sources().filterKeys { state.places[it]?.problem != null })
+    }
+
+    fun check() {
+        println("Checking menus.")
+        // Saved first, so a problem further down can't make this run every minute.
+        save(state.copy(day = today().toString()))
+        attempt("list of live menus") { checkChains() }
+        attempt("saved chain menus") { checkList() }
+        val sources = sources()
+        save(state.copy(places = state.places.filterKeys { it in sources }))
+        checkPlaces(sources)
+        println("Menus checked: ${state.chains.size} chains live, ${(LocalFoods.chains + newer).size} saved, ${state.places.count { it.value.dishes.isNotEmpty() }} of ${sources.size} local places.")
+    }
+
+    private fun checkPlaces(sources: Map<String, String>) {
+        var read = false
+        for ((name, source) in sources) {
+            val old = state.places[name]?.takeIf { it.source == source } ?: Place(source)
+            val new = try {
+                val page = open(name, source)
+                if (page.id == old.seen) old.copy(checked = today().toString(), problem = null)
+                else {
+                    // The free Gemini plan allows only a few requests a minute.
+                    if (read) Thread.sleep(pause)
+                    read = true
+                    update(name, old, page)
+                }
+            } catch (e: Exception) { println("$name: ${e.message}"); old.copy(problem = e.message ?: "$e") }
+            save(state.copy(places = state.places + (name to new)))
+        }
+    }
+
+    private fun attempt(what: String, work: () -> Unit) = try { work() } catch (e: Exception) { println("Couldn't update the $what: ${e.message}") }
+
+    /** Only names and item counts, which show when a chain adds something. */
+    private fun checkChains() {
+        val found = Json.parseToJsonElement(text(http, "$chainsAt/api/v1/restaurants".toHttpUrl(), key)).jsonObject["restaurants"]!!.jsonArray.mapNotNull { e ->
+            val o = e.jsonObject
+            Chain(o.string("name") ?: return@mapNotNull null, o.string("slug") ?: return@mapNotNull null, o.string("item_count")?.toIntOrNull() ?: 0)
+        }
+        if (found.size < state.chains.size / 2 || found.isEmpty()) throw IOException("the list came back too short")
+        val before = state.chains.associate { it.slug to it.items }
+        if (before.isNotEmpty()) for (c in found) {
+            val was = before[c.slug]
+            if (was == null) println("New chain: ${c.name}, ${c.items} items") else if (c.items > was) println("${c.name}: ${c.items - was} new items")
+        }
+        save(state.copy(chains = found))
+    }
+
+    /** The open dataset behind the saved menus, filtered as in tools/build_restaurants.py. */
+    private fun checkList() {
+        val rows = csv(text(http, listAt.toHttpUrl(), null))
+        val at = rows.first().withIndex().associate { it.value to it.index }
+        val seen = HashSet<String>()
+        val lines = rows.drop(1).mapNotNull { r ->
+            fun s(k: String) = r.getOrNull(at[k] ?: throw IOException("the list has a new layout")).orEmpty().replace(Regex("\\s+"), " ").trim()
+            val v = listOf("calories", "carbs_g", "fat_g", "protein_g").map { s(it).toDoubleOrNull()?.takeIf { n -> n.isFinite() && n >= 0 } ?: return@mapNotNull null }
+            val off = abs(4 * v[1] + 9 * v[2] + 4 * v[3] - v[0]) > maxOf(60.0, .25 * v[0])
+            if (off || v[0] < 5 || s("chain").isEmpty() || s("item").isEmpty() || Regex("""\((HI|PR|UT|NC)\)|bottle|crate""", RegexOption.IGNORE_CASE).containsMatchIn(s("item")) || !seen.add("${s("chain")}\t${s("item").lowercase()}")) return@mapNotNull null
+            (listOf(s("chain"), s("item")) + v.map { if (it % 1.0 == 0.0) "${it.toLong()}" else "$it" } + if (s("source") == "official") "1" else "0").joinToString("\t")
+        }
+        val found = LocalFoods.readChains(lines.asSequence())
+        val before = LocalFoods.chains + newer
+        if (lines.size < 1000 || lines.size < newer.values.sumOf { it.size } * .7) throw IOException("the list came back too short")
+        for ((chain, items) in found) {
+            val had = before[chain]?.map { it.name.lowercase() }?.toSet() ?: emptySet()
+            report(chain, items.map { it.name }.filter { it.lowercase() !in had })
+        }
+        replace(listFile, lines.joinToString("\n"))
+        newer = found
+    }
+
+    private fun report(name: String, new: List<String>) { if (new.isNotEmpty()) println("New at $name: ${new.take(10).joinToString(", ")}" + if (new.size > 10) " and ${new.size - 10} more" else "") }
+
+    private fun update(name: String, old: Place, page: Page): Place {
+        val g = gemini ?: throw IOException("reading a menu needs Gemini")
+        val had = old.dishes.associateBy { it.name.lowercase() }
+        val found = g.menu(name, page.text, page.files).filter { it.name.isNotBlank() && it.perServing.kcal > 0 }.distinctBy { it.name.lowercase() }.map { f ->
+            val m = f.perServing
+            val dish = Dish(f.name, f.serving, m.kcal, m.carbs, m.fat, m.protein, f.note?.takeIf { it in listOf("Published", "Calories published") } ?: "Estimate", if (had.isEmpty()) null else today().toString())
+            // Estimates vary from one reading to the next, so a dish keeps its first one.
+            had[f.name.lowercase()]?.let { if (dish.origin == "Estimate") it else dish.copy(since = it.since) } ?: dish
+        }
+        if (found.size < 3 || found.size < old.dishes.size / 2) throw IOException("only ${found.size} dishes could be read, so the last menu was kept")
+        if (had.isEmpty()) println("$name: read ${found.size} dishes") else report(name, found.filter { it.name.lowercase() !in had }.map { it.name })
+        return Place(old.source, page.id, today().toString(), null, found)
+    }
+
+    // ---- Reading menus ----
+
+    private class Page(val id: String, val text: String?, val files: List<Attachment>)
+    private class Download(val type: String, val bytes: ByteArray, val url: HttpUrl)
+
+    private fun open(name: String, source: String): Page {
+        if (source == PHOTOS) return files(File(photos, name).listFiles().orEmpty().sortedBy { it.name }.mapNotNull { f -> kind(f.name)?.let { it to f.readBytes() } })
+        val page = get(source.toHttpUrl())
+        kind(page.type)?.let { return files(listOf(it to page.bytes)) }
+        val html = page.bytes.decodeToString()
+        val text = RecipeReader.text(html).take(MAX_TEXT)
+        // Without its numbers, so that a price or date change alone doesn't mean reading it again.
+        if (Regex("""\$ ?\d|\b\d+\.\d\d\b""").findAll(text).count() >= 10) return Page(digest(text.lowercase().replace(Regex("[^a-z]+"), " ").toByteArray()), text, emptyList())
+        // Some places only post pictures or a PDF of their menu.
+        fun links(tag: String, attribute: String) = Regex("""<$tag\b[^>]*?\s$attribute\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE).findAll(html).mapNotNull { page.url.resolve(it.groupValues[1].replace("&amp;", "&")) }.distinct().toList()
+        val pdfs = links("a", "href").filter { it.encodedPath.endsWith(".pdf", true) && Regex("menu|food|dinner|lunch", RegexOption.IGNORE_CASE).containsMatchIn(it.encodedPath) && !Regex("drink|wine|beer|dessert|gf|gluten|catering", RegexOption.IGNORE_CASE).containsMatchIn(it.encodedPath) }.take(2)
+        val images = if (pdfs.isNotEmpty()) emptyList() else (links("img", "data-src") + links("img", "src")).distinct().filter { kind(it.encodedPath) != null && !Regex("logo|icon", RegexOption.IGNORE_CASE).containsMatchIn(it.encodedPath) }.take(40)
+        val got = (pdfs + images).mapNotNull { u -> runCatching { get(u) }.getOrNull()?.let { d -> kind(d.type)?.let { it to d.bytes } } }.filter { it.first == "application/pdf" || it.second.size > 40_000 }
+        return files(got.take(20))
+    }
+
+    private fun files(found: List<Pair<String, ByteArray>>): Page {
+        if (found.isEmpty()) throw IOException("no menu was found there")
+        if (found.sumOf { it.second.size } > MAX_BYTES) throw IOException("the menu files are over 14 MB together, so use smaller photos")
+        return Page(digest(found.map { digest(it.second) }.sorted().joinToString().toByteArray()), null, found.map { Attachment(it.first, Base64.getEncoder().encodeToString(it.second)) })
+    }
+
+    private fun kind(name: String) = name.lowercase().substringBefore(';').let { n -> when {
+        n.endsWith("pdf") -> "application/pdf"; n.endsWith("jpg") || n.endsWith("jpeg") -> "image/jpeg"; n.endsWith("png") -> "image/png"; n.endsWith("webp") -> "image/webp"; else -> null
+    } }
+
+    private fun get(url: HttpUrl, client: OkHttpClient = http, key: String? = null): Download {
+        val request = Request.Builder().url(url).header("User-Agent", AGENT).apply { if (key != null) header("Authorization", "Bearer $key") }.build()
+        try {
+            client.newCall(request).execute().use { r ->
+                if (!r.isSuccessful) throw IOException(when (r.code) { 403 -> "${url.host} doesn't let servers read its pages (403)"; 429 -> "${url.host} has had enough requests for now (429)"; else -> "${url.host} answered with error ${r.code}" })
+                val source = r.body!!.source()
+                if (source.request(MAX_BYTES + 1L)) throw IOException("that file is too large")
+                return Download(r.header("Content-Type").orEmpty(), source.readByteArray(), r.request.url)
+            }
+        } catch (e: java.net.UnknownHostException) { throw IOException("${url.host} couldn't be found") }
+    }
+    private fun text(client: OkHttpClient, url: HttpUrl, key: String?) = get(url, client, key).bytes.decodeToString()
+
+    // ---- What to follow ----
+
+    private fun links(): Map<String, String> = readJson(linksFile, DEFAULTS)
+    /** Place name to its link, or to [PHOTOS] when there is a folder of photos for it. */
+    fun sources(): Map<String, String> = links() + photos.listFiles().orEmpty().filter { f -> f.isDirectory && f.list().orEmpty().any { kind(it) != null } }.associate { it.name to PHOTOS }
+
+    fun add(name: String, link: String) {
+        val url = link.trim().toHttpUrlOrNull()?.takeIf { it.isHttps }
+        require(name.trim().length in 2..60 && name.none { it.isISOControl() }) { "Use 2 to 60 characters for the name." }
+        requireNotNull(url) { "The link has to start with https://" }
+        replace(linksFile, json.encodeToString(links().filterKeys { !it.equals(name.trim(), true) } + (name.trim() to url.toString())))
+        checkSoon()
+    }
+
+    fun remove(name: String): Boolean {
+        val had = links().keys.firstOrNull { it.equals(name.trim(), true) } ?: return false
+        replace(linksFile, json.encodeToString(links() - had)); checkSoon()
+        return true
+    }
+
+    fun checkSoon() { nowFile.createNewFile() }
+
+    // ---- Files ----
+
+    private fun save(s: MenuState) { replace(stateFile, json.encodeToString(s)); state = s }
+    private inline fun <reified T> readJson(file: File, otherwise: T): T = if (!file.exists()) otherwise else
+        try { json.decodeFromString<T>(file.readText()) } catch (e: IllegalArgumentException) { println("${file.name} can't be read, so it was ignored."); otherwise }
+    private fun replace(file: File, text: String) {
+        val temp = File(file.path + ".tmp").apply { writeText(text) }
+        Files.setPosixFilePermissions(temp.toPath(), PosixFilePermissions.fromString("rw-r--r--"))
+        Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+    }
+
+    companion object {
+        const val PHOTOS = "photos"
+        const val LIVE_SOURCE = "HealthyFastFood"
+        private const val NEW_DAYS = 30
+        private const val AGENT = "MacroTrack-homeserver/1.5"
+        private const val MAX_BYTES = 14_000_000
+        private const val MAX_TEXT = 60_000
+        private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
+
+        /** Local places around Cincinnati and Bonita Springs that aren't in the chain lists. */
+        val DEFAULTS = mapOf(
+            "Pinchers" to "https://www.pinchersusa.com/menu/",
+            "Doc Ford's" to "https://docfords.com/menu/",
+            "El Nopal" to "https://www.elnopalmex.com/full-menu/",
+            "Montgomery Inn" to "https://www.montgomeryinn.com/the-original-menus/",
+        )
+
+        private fun digest(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+        private fun JsonObject.string(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
+
+        fun csv(text: String): List<List<String>> {
+            val rows = ArrayList<List<String>>(); var row = ArrayList<String>(); val cell = StringBuilder(); var quoted = false; var i = 0
+            fun endRow() { row += cell.toString(); cell.clear(); if (row.size > 1) rows += row; row = ArrayList() }
+            val t = text.removePrefix("\uFEFF")
+            while (i < t.length) {
+                val c = t[i++]
+                when {
+                    quoted && c == '"' && t.getOrNull(i) == '"' -> { cell.append('"'); i++ }
+                    c == '"' -> quoted = !quoted
+                    quoted -> cell.append(c)
+                    c == ',' -> { row += cell.toString(); cell.clear() }
+                    c == '\n' -> endRow()
+                    c != '\r' -> cell.append(c)
+                }
+            }
+            endRow()
+            return rows
+        }
+    }
+}
+
+/** menu list | menu add NAME LINK | menu remove NAME | menu check */
+fun menuCommand(args: List<String>, folder: File): Int {
+    val menus = Menus(folder, OkHttpClient(), null)
+    val name = args.getOrNull(1)
+    when {
+        args.firstOrNull() == "list" -> {
+            val s = menus.state
+            println("Last check: ${s.day.ifEmpty { "not yet" }}. ${s.chains.size} chains are looked up live.")
+            for ((n, source) in menus.sources()) {
+                val p = s.places[n]
+                println("$n: " + (if (p == null) "waiting for the next check" else "${p.dishes.size} dishes" + (if (p.checked.isEmpty()) "" else ", checked ${p.checked}") + (p.problem?.let { ", problem: $it" } ?: "")) + "\n    $source")
+            }
+        }
+        args.firstOrNull() == "add" && args.size == 3 -> {
+            try { menus.add(name!!, args[2]) } catch (e: IllegalArgumentException) { System.err.println(e.message); return 1 }
+            println("Added. The server reads it within a few minutes. See the result with: menu list")
+        }
+        args.firstOrNull() == "remove" && name != null -> println(if (menus.remove(name)) "Removed $name." else "There is no link for $name.")
+        args.firstOrNull() == "check" -> { menus.checkSoon(); println("The server starts checking within a minute.") }
+        else -> { println("menu list              show local places and any problems\nmenu add \"NAME\" LINK    follow a restaurant's menu page\nmenu remove \"NAME\"      stop following it\nmenu check             check now instead of waiting for tomorrow"); return 1 }
+    }
+    return 0
+}

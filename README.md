@@ -14,5 +14,7 @@ Tests: `gradle test`.
 over the existing app, keeping its data, when it is signed with the same key.
 
 Restaurant menus come from the [US Restaurant Chains Nutrition dataset](https://caloaiapp.com/coach-score-index) by Snackly, used under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) with some items removed (`tools/build_restaurants.py`), and from USDA.
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) with some items removed (`tools/build_restaurants.py`), from the
+nutrition guides of Gold Star Chili and Skyline Chili, from [MenuStat](https://data.cityofnewyork.us/d/qgc5-ecnb) (New York City) for Frisch's, and from USDA. The home server also shows
+Nutrition data: [HealthyFastFood](https://healthyfastfood.org).
 Barcode data comes from Open Food Facts (ODbL) and USDA. Exercise estimates use MET values.

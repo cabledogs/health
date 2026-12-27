@@ -20,7 +20,7 @@ import kotlin.system.exitProcess
 private const val MAX_BODY = 8 * 1024 * 1024
 
 /** AI requests can cost money, so callers have to sign in and there is a daily cap. */
-class Server(private val gemini: GeminiClient, private val accounts: Accounts, private val dailyLimit: Int, identity: Identity, port: Int) {
+class Server(private val gemini: GeminiClient, private val accounts: Accounts, private val dailyLimit: Int, identity: Identity, port: Int, private val menus: Menus) {
     private val json = Json { ignoreUnknownKeys = true }
     private var day = LocalDate.now()
     private var used = 0
@@ -53,7 +53,7 @@ class Server(private val gemini: GeminiClient, private val accounts: Accounts, p
                 "/v1/label" -> json.decodeFromString(LabelRequest.serializer(), body).let { r -> { listOfNotNull(gemini.readLabel(r.jpegBase64)) } }
                 "/v1/restaurant" -> json.decodeFromString(RestaurantRequest.serializer(), body).let { r ->
                     // Saved menus need no AI, so they don't count toward the daily limit.
-                    if (!r.web) return reply(x, 200, ServerReply(LocalFoods.restaurant(r.name.take(200)))).also { println("$path answered from saved menus") }
+                    if (!r.web) return reply(x, 200, ServerReply(menus.restaurant(r.name.take(200), r.budget))).also { println("$path answered without Gemini") }
                     ({ gemini.restaurant(r.name.take(200), r.budget) })
                 }
                 else -> return reply(x, 404, ServerReply(error = "The app and server versions don't match."))
@@ -119,12 +119,16 @@ class Identity(folder: File) {
 fun main(args: Array<String>) {
     val folder = File(System.getenv("DATA_DIR") ?: "/data").apply { mkdirs() }
     if (args.firstOrNull() == "account") exitProcess(accountCommand(args.drop(1), folder))
+    if (args.firstOrNull() == "menu") exitProcess(menuCommand(args.drop(1), folder))
     val key = System.getenv("GEMINI_API_KEY")?.trim()?.ifEmpty { null } ?: run { System.err.println("Set GEMINI_API_KEY in key.env or .env."); exitProcess(1) }
     val limit = System.getenv("DAILY_LIMIT")?.toIntOrNull() ?: 100
     val model = System.getenv("GEMINI_MODEL")?.trim()?.ifEmpty { null } ?: GeminiClient.DEFAULT_MODEL
     val accounts = Accounts(folder)
-    val server = Server(GeminiClient(OkHttpClient(), key, model), accounts, limit, Identity(folder), ServerClient.DEFAULT_PORT)
+    val gemini = GeminiClient(OkHttpClient(), key, model)
+    val menus = Menus(folder, OkHttpClient(), gemini, System.getenv("HFF_API_KEY")?.trim()?.ifEmpty { null })
+    val server = Server(gemini, accounts, limit, Identity(folder), ServerClient.DEFAULT_PORT, menus)
     server.start()
+    menus.start()
     println("MacroTrack server is running on port ${server.port} with $model, up to $limit AI requests a day.")
     if (accounts.users().isEmpty()) println("No accounts yet. Create one with: docker exec -it macrotrack-server account add NAME")
 }

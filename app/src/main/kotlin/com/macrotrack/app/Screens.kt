@@ -1,7 +1,10 @@
 package com.macrotrack.app
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -220,7 +223,7 @@ fun EatOutScreen(m: AppModel) {
     var name by rememberSaveable { mutableStateOf(m.restaurant?.name.orEmpty()) }
     var share by rememberSaveable { mutableStateOf(1.0) }
     Page("Eat out") {
-        Muted("Finds meals at over 50 US chains that fit what you have left today. For other places, include the kind of food, like \"Golden Dragon Chinese\", to see typical dishes.")
+        Muted("Finds meals that fit what you have left today. " + if (m.hasServer) "Your server looks up over 300 chains and the local places it follows." else "Knows over 50 US chains. Your home server knows over 300.")
         OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Restaurant") }, singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { if (name.isNotBlank()) m.findMeals(name, share) }))
         Text("How much of today's calories can this meal use?")
@@ -233,8 +236,13 @@ fun EatOutScreen(m: AppModel) {
 
         m.restaurant?.let { r ->
             Heading(r.name)
-            if (r.results.isEmpty()) Text(if (r.fromWeb) "No menu found. Check the spelling or add the city." else "That restaurant isn't in the saved menus. Try adding the kind of food, like Mexican, Chinese or Italian.")
+            if (r.results.isEmpty()) Text(if (r.fromWeb) "No menu found. Check the spelling or add the city." else "That restaurant isn't on file. What kind of food do they serve?")
             else if (r.results.none { it.fits }) Text("Nothing here fits that budget. These are the closest.")
+            if (r.results.isEmpty() && !r.fromWeb) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                for (kind in listOf("Mexican", "Chinese", "Italian", "American")) AssistChip({ m.findMeals("${r.name} $kind", share) }, { Text(kind) })
+            }
+            val links = LocalUriHandler.current
+            if (r.results.any { it.food.source == "HealthyFastFood" }) TextButton({ links.openUri("https://healthyfastfood.org") }) { Text("Nutrition data: HealthyFastFood") }
             r.results.forEachIndexed { i, s ->
                 if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Column {

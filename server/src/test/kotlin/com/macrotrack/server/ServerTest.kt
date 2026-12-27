@@ -5,6 +5,10 @@ import kotlinx.serialization.json.*
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.RecordedRequest
+import java.io.File
+import java.time.LocalDate
 import kotlin.io.path.createTempDirectory
 import kotlin.test.*
 
@@ -15,7 +19,12 @@ class ServerTest {
     private val identity = Identity(folder)
     private var now = 0L
     private val accounts = Accounts(folder) { now }.apply { save("Alex", "correct horse") }
-    private val server = Server(GeminiClient(OkHttpClient(), "g-test", base = google.url("/").toString().trimEnd('/')), accounts, 4, identity, 0).apply { start() }
+    private val gemini = GeminiClient(OkHttpClient(), "g-test", base = google.url("/").toString().trimEnd('/'))
+    private val web = MockWebServer().apply { start() }
+    private val site = web.url("/").toString().trimEnd('/')
+    private var day = LocalDate.of(2027, 1, 1)
+    private val menus = Menus(folder, OkHttpClient(), gemini, null, site, "$site/list.csv", { day }, 0, homeNetwork = true)
+    private val server = Server(gemini, accounts, 4, identity, 0, menus).apply { start() }
     private val at = "localhost:${server.port}"
 
     /** Stands in for the trusted certificate that the reverse proxy provides. */
@@ -32,7 +41,7 @@ class ServerTest {
             put("text", """{"foods":[{"name":"$name","serving":"1","note":"","quantity":1,"kcal":500,"carbs_g":40,"fat_g":15,"protein_g":45}]}""") } } } } }
     }.toString())
 
-    @AfterTest fun close() { server.stop(); google.shutdown(); folder.deleteRecursively() }
+    @AfterTest fun close() { server.stop(); google.shutdown(); web.shutdown(); folder.deleteRecursively() }
 
     @Test fun answersEveryKindOfRequest() {
         listOf("Eggs", "Soup", "Bowl", "Wrap").forEach { google.enqueue(answer(it)) }
@@ -111,5 +120,96 @@ class ServerTest {
         server.stop()
         assertFailsWith<ServerDownException> { c.describeMeal("eggs") }
         assertFailsWith<ServerDownException> { login() }
+    }
+
+    private fun menuAnswer(vararg names: String, kcal: Int = 500) = MockResponse().setBody(buildJsonObject {
+        putJsonArray("candidates") { addJsonObject { put("finishReason", "STOP"); putJsonObject("content") { putJsonArray("parts") { addJsonObject {
+            put("text", names.joinToString(",", "{\"foods\":[", "]}") { """{"name":"$it","serving":"1 plate","note":"Estimate","quantity":1,"kcal":$kcal,"carbs_g":40,"fat_g":15,"protein_g":45}""" }) } } } } }
+    }.toString())
+    private fun page(vararg dishes: String) = dishes.joinToString("") { "<li>$it \$12.95</li>" } + "<li>Soda $2</li>".repeat(10)
+
+    /** The web as the daily check sees it. A path that isn't here answers 403. */
+    private val pages = HashMap<String, Any>()
+    private fun serve() { web.dispatcher = object : Dispatcher() {
+        override fun dispatch(request: RecordedRequest) = when (val p = pages[request.requestUrl!!.encodedPath]) {
+            is String -> MockResponse().setBody(p); is ByteArray -> MockResponse().setHeader("Content-Type", "image/jpeg").setBody(okio.Buffer().write(p)); else -> MockResponse().setResponseCode(403)
+        }
+    } }
+    private fun follow(vararg links: Pair<String, String>) = File(folder, "menu-links.json").writeText(links.joinToString(",", "{", "}") { "\"${it.first}\":\"$site${it.second}\"" })
+    private fun rows(vararg extra: String) = "chain,item,calories,protein_g,carbs_g,fat_g,source\n" + (1..1200).joinToString("\n") { "Test Grill,\"Dish $it, large\",500,45,40,15,official" } + extra.joinToString("") { "\n$it" }
+
+    @Test fun localMenus() {
+        serve(); follow("Pinchers" to "/menu", "Shut Cafe" to "/none")
+        pages["/menu"] = page("Grouper", "Shrimp", "Crab cakes")
+        google.enqueue(menuAnswer("Grouper", "Shrimp", "Crab cakes"))
+        menus.check()
+        val c = client(login().token)
+        assertEquals(listOf("Grouper", "Shrimp", "Crab cakes"), c.restaurant("pinchers bonita springs", Macros(), false).map { it.name })
+        assertEquals(3, c.restaurant("Pitchers", Macros(), false).size)
+        assertTrue("estimate" in c.restaurant("Pinchers", Macros(), false).first().note!!)
+        assertTrue("403" in menus.state.places["Shut Cafe"]!!.problem!!)
+        // What failed is tried again, and nothing else.
+        pages["/none"] = page("Soup", "Pie", "Stew"); google.enqueue(menuAnswer("Soup", "Pie", "Stew")); val asked = web.requestCount; menus.retry()
+        assertNull(menus.state.places["Shut Cafe"]!!.problem); assertTrue(web.requestCount <= asked + 2)
+        menus.retry(); assertEquals(2, google.requestCount); follow("Pinchers" to "/menu")
+        // A new price or an unchanged page isn't read again.
+        day = day.plusDays(1); pages["/menu"] = (pages["/menu"] as String).replace("12.95", "13.95"); menus.check()
+        assertEquals(2, google.requestCount)
+        // A new dish is, and the old ones keep their numbers.
+        day = day.plusDays(1); pages["/menu"] = page("Grouper", "Shrimp", "Crab cakes", "Snapper"); google.enqueue(menuAnswer("Grouper", "Shrimp", "Crab cakes", "Snapper", kcal = 480)); menus.check()
+        val now = c.restaurant("Pinchers", Macros(), false)
+        assertEquals(listOf(500.0, 500.0, 500.0, 480.0), now.map { it.perServing.kcal })
+        assertEquals(listOf("Snapper"), now.filter { "New on the menu" in it.note!! }.map { it.name })
+        // A bad reading, a broken page and a restart all keep the last menu.
+        day = day.plusDays(1); pages["/menu"] = page("Something", "Else"); google.enqueue(menuAnswer("Else")); menus.check()
+        day = day.plusDays(1); pages.remove("/menu"); menus.check()
+        assertEquals(4, Menus(folder, OkHttpClient(), gemini).restaurant("Pinchers", Macros()).size)
+        day = day.plusDays(60)
+        assertTrue(menus.restaurant("Pinchers", Macros()).none { "New" in it.note!! })
+    }
+
+    @Test fun pictureMenus() {
+        serve(); follow("El Nopal" to "/full")
+        pages["/full"] = """<img src="/logo.png"><img class="a" src="/a.jpg"><img src="/small.jpg">"""
+        pages["/a.jpg"] = ByteArray(50_000) { 1 }; pages["/small.jpg"] = ByteArray(500)
+        File(folder, "menus/Valle Escondido").mkdirs(); File(folder, "menus/Valle Escondido/1.jpg").writeBytes(ByteArray(900) { 2 })
+        repeat(2) { google.enqueue(menuAnswer("Pollo", "Tacos", "Birria")) }
+        menus.check()
+        for (n in listOf("el napal", "Valle Escondido Harrison")) assertEquals(3, menus.restaurant(n, Macros()).size, n)
+        repeat(2) { assertEquals(1, Regex("inlineData").findAll(google.takeRequest().body.readUtf8()).count()) }
+        menus.check(); assertEquals(2, google.requestCount)
+    }
+
+    @Test fun chainMenus() {
+        serve()
+        follow()
+        fun item(n: Int) = """{"name":"Fajitas $n","calories":480,"protein":62,"carbs":22,"fat":17,"serving_size":null,"verification":{"verified":true,"last_verified_at":"2026-12-01T00:00:00Z"}}"""
+        pages["/api/v1/restaurants"] = """{"restaurants":[{"name":"Chili's Grill & Bar","slug":"chilis-grill-bar","item_count":198},{"name":"Applebee's","slug":"applebees","item_count":219}]}"""
+        pages["/api/v1/search"] = """{"results":[${(1..5).joinToString(",") { item(it) }}]}"""
+        pages["/list.csv"] = rows("Test Grill,Typo,5000,1,1,1,official", "Test Grill,\"Pint, \"\"big\"\"\",100,1,20,1,user")
+        menus.check()
+        assertEquals(1201, menus.restaurant("test grill", Macros()).size)
+        assertTrue(menus.restaurant("test grill", Macros()).any { it.name == "Pint, \"big\"" })
+        val budget = Macros(612.0, 51.0, 22.0, 40.0)
+        val asked = web.requestCount
+        repeat(3) { val r = menus.restaurant("Chilis", budget); assertEquals(5, r.size); assertEquals("HealthyFastFood", r[0].source); assertTrue("2026-12-01" in r[0].note!!) }
+        assertEquals(asked + 1, web.requestCount)
+        // When the service refuses, the saved menu answers, and a broken list changes nothing.
+        pages.remove("/api/v1/search"); pages["/list.csv"] = rows().take(3000); pages["/api/v1/restaurants"] = "{}"
+        day = day.plusDays(1); menus.check()
+        assertTrue(menus.restaurant("Chilis", budget).let { r -> r.size > 5 && r.none { it.source == "HealthyFastFood" } })
+        assertEquals(2, menus.state.chains.size); assertEquals(1201, menus.restaurant("test grill", Macros()).size)
+        assertEquals(0, google.requestCount)
+    }
+
+    @Test fun followingPlaces() {
+        assertFailsWith<IllegalArgumentException> { menus.add("Cafe", "http://192.168.1.1/") }
+        menus.add("Cafe", "https://cafe.example/menu"); menus.add("cafe", "https://cafe.example/new")
+        assertEquals("https://cafe.example/new", menus.sources()["cafe"]); assertNull(menus.sources()["Cafe"]); assertTrue("Pinchers" in menus.sources())
+        assertTrue(menus.remove("PINCHERS")); assertFalse("Pinchers" in menus.sources()); assertFalse(menus.remove("Pinchers"))
+        // Pages on the home network are refused.
+        follow("Router" to "/"); serve(); pages["/"] = page("a", "b", "c")
+        Menus(folder, OkHttpClient(), gemini, null, site, "$site/list.csv", { day }, 0).run { check(); assertTrue("home network" in state.places["Router"]!!.problem!!) }
+        assertEquals(0, web.requestCount); assertEquals(0, google.requestCount)
     }
 }

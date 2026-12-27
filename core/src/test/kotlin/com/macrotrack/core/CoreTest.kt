@@ -225,6 +225,10 @@ class CoreTest {
         for (n in listOf("Joe's Corner Cafe", "Cavalier Grill", "Pizza Palace", "Family Diner", "", "the", "Mod Bistro")) assertTrue(LocalFoods.restaurant(n).isEmpty(), "$n ${LocalFoods.restaurant(n).take(3)}")
         LocalFoods.restaurant("mcdonalds").let { r -> assertEquals(550.0, r.single { it.name == "Big Mac" }.perServing.kcal); assertTrue("Not checked" in r.first().note!!) }
         assertTrue(LocalFoods.restaurant("Golden Dragon Chinese").let { r -> r.size >= 4 && r.all { "typical" in it.note!! } })
+        for (n in listOf("Skyline", "Gold Star", "Frisch's", "Big Boy", "Goldstar Chili")) assertTrue(LocalFoods.restaurant(n).size > 100, n)
+        assertTrue("2018" in LocalFoods.restaurant("Frischs").first().note!! || "2017" in LocalFoods.restaurant("Frischs").first().note!!)
+        for (n in listOf("El Napal", "Valle Escondido", "Joe's Mexican", "Corner Cafe American")) assertTrue(LocalFoods.restaurant(n).let { r -> r.size >= 4 && r.all { "typical" in it.note!! } }, n)
+        assertTrue(LocalFoods.restaurant("Chipotel").isEmpty()); assertTrue(LocalFoods.restaurant("Chipotl").size > 40); assertTrue(LocalFoods.restaurant("Skylane Chili").size > 100)
         val b = Macros(600.0, 50.0, 22.0, 45.0)
         for (n in listOf("Chipotle", "mcdonalds", "Cheesecake Factory", "Subway", "Golden Dragon Chinese", "Mario's Italian")) println("$n: " + MenuRanker.rank(LocalFoods.restaurant(n), b).take(4).map { "${it.food.name} ${it.food.total.kcal.toInt()} ${it.fits}" })
     }

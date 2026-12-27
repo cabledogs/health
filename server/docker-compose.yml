@@ -10,7 +10,8 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY}
       GEMINI_MODEL: ${GEMINI_MODEL:-}
       DAILY_LIMIT: ${DAILY_LIMIT:-100}
-    # Holds the accounts. Deleting it means creating them again.
+      HFF_API_KEY: ${HFF_API_KEY:-}
+    # Holds the accounts and menus. Deleting it means creating the accounts again.
     volumes: ["data:/data"]
 volumes:
   data:

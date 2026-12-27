@@ -48,11 +48,14 @@ object RecipeReader {
         } catch (e: IOException) { throw LookupException("Couldn't open that link. Check your connection.", e) }
     }
 
+    /** The words on a page, without menus and scripts. */
+    fun text(html: String) = plain(html.replace(Regex("""<(script|style|nav|footer|noscript|svg)\b.*?</\1>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), " ").replace(Regex("""</(li|p|div|h\d|tr)>|<br[^>]*>""", RegexOption.IGNORE_CASE), "\n"))
+
     fun parse(html: String): Recipe {
         val found = Regex("""<script[^>]*application/ld\+json[^>]*>(.*?)</script>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).findAll(html)
             .mapNotNull { m -> runCatching { json.parseToJsonElement(m.groupValues[1].replace(Regex("""^\s*(<!--|//<!\[CDATA\[)|(-->|//\]\]>)\s*$"""), "").replace(Regex("\\p{Cntrl}"), " ").trim().trimEnd(';')) }.getOrNull() }
             .flatMap { recipes(it) }.toList()
-        val text = plain(html.replace(Regex("""<(script|style|nav|footer|noscript|svg)\b.*?</\1>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), " ").replace(Regex("""</(li|p|div|h\d|tr)>|<br[^>]*>""", RegexOption.IGNORE_CASE), "\n"))
+        val text = text(html)
         val title = Regex("""<title[^>]*>(.*?)</title>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).find(html)?.let { plain(it.groupValues[1]) }.orEmpty().ifBlank { "Recipe" }
         val r = found.firstOrNull { it.nutrition() != null } ?: found.maxByOrNull { strings(it["recipeIngredient"]).size }
         if (r != null) return Recipe(strings(r["name"]).firstOrNull() ?: title, servings(r["recipeYield"] ?: r["yield"]),

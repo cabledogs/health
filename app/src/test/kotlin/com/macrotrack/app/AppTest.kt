@@ -85,6 +85,12 @@ class AppTest {
         rule.onNodeWithText("Find meals that fit").performClick()
         waitFor("Fits your budget")
         shot("6-eatout")
+        rule.onNodeWithText("Restaurant").performScrollTo().performTextReplacement("Corner Spot")
+        rule.onNodeWithText("Find meals that fit").performScrollTo().performClick()
+        waitFor("That restaurant isn't on file. What kind of food do they serve?")
+        shot("6b-unknown")
+        rule.onNodeWithText("Mexican").performScrollTo().performClick()
+        waitFor("Corner Spot Mexican")
         rule.runOnIdle { m.tab = Tab.TODAY; m.lookUp("two eggs and a slice of toast") }
         waitFor("Check and add")
         assertEquals(2, m.drafts.size)
