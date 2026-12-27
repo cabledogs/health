@@ -11,6 +11,32 @@ It is one Docker container that uses only port 1987, so it won't clash with othe
 2. Run `docker compose up -d --build`.
 3. Run `docker compose logs server` to see your access code.
 
+### Unraid
+
+Unraid has no Docker Compose or git by default, so use its terminal and these commands instead:
+
+```bash
+mkdir -p /mnt/user/appdata/macrotrack/build /mnt/user/appdata/macrotrack/data && cd /mnt/user/appdata/macrotrack && chown 99:100 data
+```
+```bash
+curl -L https://github.com/cabledogs/health/archive/refs/heads/main.tar.gz | tar xz -C build --strip-components=2 health-main/server
+```
+```bash
+read -rsp "Paste your Anthropic API key, then press Enter: " K && echo "ANTHROPIC_API_KEY=$K" > key.env && chmod 600 key.env && unset K
+```
+```bash
+docker build -t macrotrack-server build
+```
+```bash
+docker run -d --name macrotrack-server --restart unless-stopped -p 1987:1987 --user 99:100 --env-file key.env -v /mnt/user/appdata/macrotrack/data:/data macrotrack-server
+```
+```bash
+docker logs macrotrack-server
+```
+
+The last command shows your access code. To update later, run `docker rm -f macrotrack-server`, then the `cd` folder, download,
+build and run commands again. Your access code is kept in `data`.
+
 ## Nginx Proxy Manager
 
 Add a Proxy Host:
