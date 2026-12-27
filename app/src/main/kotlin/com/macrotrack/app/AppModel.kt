@@ -2,6 +2,7 @@ package com.macrotrack.app
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.graphics.ImageDecoder
 import android.util.Base64
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -33,10 +34,11 @@ enum class Tab(val label: String) { TODAY("Today"), EAT_OUT("Eat out"), EXERCISE
 /** Foods the prompt just added, so they can be taken back. */
 /** Real products that could be the [food] logged as entry [id]. */
 data class BrandChoice(val id: Long, val day: LocalDate, val food: Food, val options: List<Food>)
-data class Asking(val text: String, val day: LocalDate)
+data class Asking(val text: String, val day: LocalDate, val photos: List<Bitmap> = emptyList())
 data class Added(val day: LocalDate, val foods: List<Food>, val ids: List<Long>)
 
-enum class ScanMode { BARCODE, PHOTO }
+/** ATTACH takes a photo to send along with the prompt. */
+enum class ScanMode { BARCODE, PHOTO, ATTACH }
 
 sealed interface Overlay {
     data class Scan(val mode: ScanMode) : Overlay
@@ -58,6 +60,8 @@ data class SearchState(val text: String, val past: List<Food>, val common: List<
 
 /** With [dish] set, these are menu items the user looked up. Otherwise they're suggestions that fit. */
 data class RestaurantState(val name: String, val results: List<Suggestion>, val fromWeb: Boolean = false, val dish: String? = null, val canJudge: Boolean = true)
+
+const val MAX_PHOTOS = 4
 
 class AppModel(app: Application) : AndroidViewModel(app) {
     private val diary = Store(app)
@@ -125,6 +129,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** What's typed in the prompt. It comes back when something goes wrong, so it can be sent again. */
     var prompt by mutableStateOf("")
+    /** Photos going along with the prompt, such as the label of "this wrap". */
+    val photos = mutableStateListOf<Bitmap>()
     var added by mutableStateOf<Added?>(null); private set
     /** Meals still being worked out. The app stays usable meanwhile. */
     val asking = mutableStateListOf<Asking>()
@@ -132,24 +138,24 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     internal var findProducts: (String) -> List<Food> = { database.search(it) }
     private val askJobs = HashMap<Asking, Job>()
     /** Replaced in tests. */
-    internal var askGemini: (suspend (String) -> List<Food>)? = null
+    internal var askGemini: (suspend (String, List<Bitmap>) -> List<Food>)? = null
     val canTell get() = hasServer || askGemini != null
 
     /** Adds whatever [text] says was eaten straight to the diary. Without a server it can't be trusted that far, so the foods are shown first. */
     fun tell(text: String) {
-        if (text.isBlank()) return
+        if (text.isBlank() && photos.isEmpty()) return
         prompt = text
-        if (!canTell || RecipeReader.findLink(text) != null) { prompt = ""; return lookUp(text) }
-        val one = Asking(text.trim(), day)
+        if (!canTell || photos.isEmpty() && RecipeReader.findLink(text) != null) { prompt = ""; return lookUp(text) }
+        val one = Asking(text.trim().ifEmpty { "One serving of what's in the photo" }, day, photos.toList())
         if (one in asking) return
-        forgetAdded(); prompt = ""; asking += one
+        forgetAdded(); prompt = ""; photos.clear(); asking += one
         askJobs[one] = viewModelScope.launch {
             var problem: String? = null
             try {
                 // Meals made only of everyday foods don't have to wait for Gemini.
-                val known = withContext(Dispatchers.Default) { MealParser.parse(text).map { LocalFoods.sure(it) } }
+                val known = if (one.photos.isNotEmpty()) emptyList() else withContext(Dispatchers.Default) { MealParser.parse(text).map { LocalFoods.sure(it) } }
                 val foods = if (known.isNotEmpty() && known.all { it != null }) known.filterNotNull()
-                    else askGemini?.invoke(text) ?: withContext(Dispatchers.IO) { server.describeMeal(text) }
+                    else askGemini?.invoke(one.text, one.photos) ?: askServer(one)
                 if (foods.isEmpty()) problem = "Gemini didn't find any food in that. Try saying it another way."
                 else {
                     val named = foods.map { it.copy(name = it.name.trim().ifBlank { "Food" }) }
@@ -165,13 +171,41 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             catch (e: LookupException) { problem = e.message }
             catch (e: Exception) { problem = "Something went wrong. Try again." }
             finally { asking -= one; askJobs -= one }
-            if (problem != null) { message = problem; if (prompt.isBlank()) prompt = text }
+            if (problem != null) { message = problem; putBack(one) }
         }
     }
 
     private fun forgetAdded() { added = null; brandChoices.clear() }
 
-    fun stopAsking(a: Asking) { askJobs.remove(a)?.cancel(); asking -= a; if (prompt.isBlank()) prompt = a.text }
+    fun stopAsking(a: Asking) { askJobs.remove(a)?.cancel(); asking -= a; putBack(a) }
+
+    private fun putBack(a: Asking) { if (prompt.isBlank() && photos.isEmpty()) { prompt = a.text; photos += a.photos } }
+
+    private suspend fun askServer(a: Asking): List<Food> {
+        // Clear labels are read here first, because their small print is the hardest part for the AI.
+        val labels = a.photos.mapIndexedNotNull { i, p -> runCatching { LabelParser.read(readText(p)) }.getOrNull()?.takeIf { it.sure }?.let { "Label in photo ${i + 1}: ${it.inWords()}." } }
+        val jpegs = withContext(Dispatchers.Default) { a.photos.map { it.jpegBase64() } }
+        return withContext(Dispatchers.IO) { server.describeMeal((listOf(a.text) + labels).joinToString("\n"), jpegs) }
+    }
+
+    fun attach(photo: Bitmap) { overlay = null; if (photos.size < MAX_PHOTOS) photos += photo }
+
+    /** Pictures picked from the phone's gallery. */
+    fun attach(picked: List<android.net.Uri>) {
+        viewModelScope.launch {
+            val opened = withContext(Dispatchers.IO) { picked.take(MAX_PHOTOS).mapNotNull { uri -> runCatching {
+                val files = getApplication<Application>().contentResolver
+                if (android.os.Build.VERSION.SDK_INT < 28) files.openInputStream(uri)!!.use { android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 })!! }
+                else ImageDecoder.decodeBitmap(ImageDecoder.createSource(files, uri)) { d, info, _ ->
+                    d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    val scale = 2600f / maxOf(info.size.width, info.size.height)
+                    if (scale < 1) d.setTargetSize((info.size.width * scale).toInt(), (info.size.height * scale).toInt())
+                }
+            }.getOrNull() } }
+            if (opened.size < picked.size.coerceAtMost(MAX_PHOTOS)) message = "One of those pictures couldn't be opened."
+            photos += opened.take(MAX_PHOTOS - photos.size)
+        }
+    }
 
     /** The estimate is already logged, so this is only an offer: when it finds nothing, nothing is shown. */
     private fun offerBrands(on: LocalDate, food: Food, id: Long) {
@@ -287,28 +321,36 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** A label the camera read by itself. */
+    fun onLabel(r: LabelResult) { overlay = null; review(listOf(r.food()), "") }
+
+    private fun LabelResult.food() = Food("", serving, macros, source = "Nutrition label", note = when {
+        missing.isNotEmpty() -> "Couldn't read ${missing.joinToString()}. Fill that in from the label."
+        warning != null -> warning
+        else -> "Read from the label. Check the numbers and add a name."
+    })
+
     fun onPhoto(photo: Bitmap) {
         overlay = null
         run("Reading the photo") {
+            // A clear label is read on the phone in a moment. Anything else goes to the server.
+            val label = runCatching { withContext(Dispatchers.Default) { LabelParser.read(readText(photo)) } }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+            if (label?.sure == true) { review(listOf(label.food()), ""); return@run }
+            val usable = label?.takeIf { it.missing.size <= 1 }
             var problem: String? = null
             if (hasServer) {
+                busy = "Asking Gemini about the photo"
                 val jpeg = withContext(Dispatchers.Default) { photo.jpegBase64() }
                 try {
                     val found = withContext(Dispatchers.IO) { server.readPhoto(jpeg) }
-                    return@run review(found, "I couldn't see any food or nutrition label in that photo. Try again, closer and with more light.")
+                    if (found.isNotEmpty()) return@run review(found, "")
                 } catch (e: ServerDownException) { problem = "Your server didn't answer." }
                 catch (e: LookupException) { problem = e.message }
             }
-            // The phone can still read a nutrition label by itself.
-            val r = LabelParser.parse(LabelParser.rows(readText(photo)))
-            if (r.missing.size >= 3) {
-                message = if (problem != null) "$problem Without it, only nutrition labels can be read, and I couldn't find one in that photo."
-                    else if (!hasServer) "I couldn't find a nutrition label in that photo. To get nutrition from pictures of food, sign in to your home server under Goals."
-                    else "I couldn't read that label. Try again with more light, closer and flat on."
-                return@run
-            }
-            val note = if (r.missing.isNotEmpty()) "Couldn't read ${r.missing.joinToString()}. Fill that in from the label." else r.warning
-            review(listOf(Food("", r.serving, r.macros, source = "Label photo", note = note)), "")
+            if (usable != null) { review(listOf(usable.food()), ""); return@run }
+            message = if (problem != null) "$problem The phone couldn't find a clear nutrition label in that photo either."
+                else if (!hasServer) "I couldn't find a clear nutrition label in that photo. To get nutrition from pictures of food, sign in to your home server under Goals."
+                else "I couldn't see any food or a clear nutrition label in that photo. Try again, closer and with more light."
         }
     }
 
@@ -434,12 +476,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun readText(photo: Bitmap): List<OcrText> = suspendCancellableCoroutine { c ->
+    private suspend fun readText(photo: Bitmap): List<SlantedText> = suspendCancellableCoroutine { c ->
         val reader = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         reader.process(InputImage.fromBitmap(photo, 0))
-            .addOnSuccessListener { t ->
-                c.resume(t.textBlocks.flatMap { it.lines }.mapNotNull { l -> l.boundingBox?.let { b -> OcrText(l.text, b.left, b.top, b.right, b.bottom) } })
-            }
+            .addOnSuccessListener { c.resume(it.slanted()) }
             .addOnFailureListener { c.resumeWithException(it) }
             .addOnCompleteListener { reader.close() }
     }

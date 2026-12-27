@@ -15,7 +15,7 @@ import javax.net.ssl.SSLException
 
 /** Messages between the app and the home server. */
 @Serializable data class LoginRequest(val username: String, val password: String)
-@Serializable data class MealRequest(val text: String)
+@Serializable data class MealRequest(val text: String, val photos: List<String> = emptyList())
 @Serializable data class ProductRequest(val name: String)
 @Serializable data class RecipeRequest(val text: String)
 @Serializable data class LabelRequest(val jpegBase64: String)
@@ -32,7 +32,8 @@ class ServerClient(http: OkHttpClient, private val address: () -> String, privat
     private val quickHttp = http.newBuilder().writeTimeout(30, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).callTimeout(75, TimeUnit.SECONDS).build()
 
     fun logout() { call("v1/logout", "{}") }
-    fun describeMeal(text: String) = call("v1/meal", json.encodeToString(MealRequest.serializer(), MealRequest(text)), quickHttp).foods
+    /** [photos] are JPEGs in base64 that the words can point at, as in "this wrap". */
+    fun describeMeal(text: String, photos: List<String> = emptyList()) = call("v1/meal", json.encodeToString(MealRequest.serializer(), MealRequest(text, photos)), quickHttp).foods
     fun product(name: String) = call("v1/product", json.encodeToString(ProductRequest.serializer(), ProductRequest(name))).foods
     fun recipe(text: String) = call("v1/recipe", json.encodeToString(RecipeRequest.serializer(), RecipeRequest(text))).foods
     /** Falls back to the phone sooner than slow requests, since it can read labels itself. */

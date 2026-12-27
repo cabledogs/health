@@ -17,6 +17,7 @@ import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import kotlin.system.exitProcess
 
+private const val MAX_PHOTOS = 4
 private const val MAX_BODY = 8 * 1024 * 1024
 
 /** AI requests can cost money, so callers have to sign in and there is a daily cap. */
@@ -49,7 +50,7 @@ class Server(private val gemini: GeminiClient, private val accounts: Accounts, p
             val work: () -> List<Food> = when (path) {
                 "/v1/logout" -> { accounts.logout(token); return reply(x, 200, ServerReply()) }
                 "/v1/product" -> json.decodeFromString(ProductRequest.serializer(), body).let { r -> { gemini.product(r.name.take(200)) } }
-                "/v1/meal" -> json.decodeFromString(MealRequest.serializer(), body).let { r -> { gemini.describeMeal(r.text.take(2000)) } }
+                "/v1/meal" -> json.decodeFromString(MealRequest.serializer(), body).let { r -> { gemini.describeMeal(r.text.take(4000), r.photos.take(MAX_PHOTOS)) } }
                 "/v1/recipe" -> json.decodeFromString(RecipeRequest.serializer(), body).let { r -> { listOfNotNull(gemini.recipe(r.text.take(RecipeReader.MAX_TEXT))) } }
                 "/v1/label" -> json.decodeFromString(LabelRequest.serializer(), body).let { r -> { gemini.readPhoto(r.jpegBase64) } }
                 "/v1/restaurant" -> json.decodeFromString(RestaurantRequest.serializer(), body).let { r ->

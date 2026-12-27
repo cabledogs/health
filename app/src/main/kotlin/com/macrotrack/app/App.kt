@@ -39,7 +39,7 @@ fun App(m: AppModel) {
     when (val o = m.overlay) {
         is Overlay.Scan -> {
             BackHandler { m.overlay = null }
-            ScanScreen(o.mode, m::onBarcode, m::onPhoto, { m.overlay = null })
+            ScanScreen(o.mode, m::onBarcode, if (o.mode == ScanMode.ATTACH) m::attach else m::onPhoto, m::onLabel, { m.overlay = null })
             return
         }
         else -> Unit

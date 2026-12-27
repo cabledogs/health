@@ -1,9 +1,14 @@
 package com.macrotrack.app
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.foundation.rememberScrollState
@@ -20,7 +25,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -73,9 +81,24 @@ fun TodayScreen(m: AppModel) {
             placeholder = { Text(if (m.canTell) "I had two scrambled eggs, toast with butter and a large coffee with cream" else "Two eggs and toast") },
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { m.tell(m.prompt) }),
             trailingIcon = {
-                if (m.prompt.isBlank()) IconButton(speak) { Icon(Icons.Default.Mic, "Say what you had") }
+                if (m.prompt.isBlank() && m.photos.isEmpty()) IconButton(speak) { Icon(Icons.Default.Mic, "Say what you had") }
                 else IconButton({ m.tell(m.prompt) }) { Icon(Icons.AutoMirrored.Filled.Send, "Add what I ate") }
             })
+        if (m.canTell) {
+            val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS)) { m.attach(it) }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                m.photos.forEachIndexed { i, p ->
+                    Box {
+                        Image(p.asImageBitmap(), "Photo ${i + 1}", Modifier.size(72.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop)
+                        FilledTonalIconButton({ m.photos.removeAt(i) }, Modifier.align(Alignment.TopEnd).size(28.dp)) { Icon(Icons.Default.Close, "Remove photo ${i + 1}", Modifier.size(16.dp)) }
+                    }
+                }
+                if (m.photos.size < MAX_PHOTOS) {
+                    AssistChip({ m.overlay = Overlay.Scan(ScanMode.ATTACH) }, { Text("Add a photo") }, leadingIcon = { Icon(Icons.Default.PhotoCamera, null, Modifier.size(18.dp)) })
+                    AssistChip({ pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, { Text("From gallery") }, leadingIcon = { Icon(Icons.Default.PhotoLibrary, null, Modifier.size(18.dp)) })
+                }
+            }
+        }
         m.asking.forEach { a ->
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -98,7 +121,7 @@ fun TodayScreen(m: AppModel) {
                 }
                 TextButton({ m.chooseBrand(c, null) }) { Text("Keep the estimate") }
             }
-        } ?: Muted(if (m.canTell) "It goes straight into your diary. Tap a food under Eaten to change it." else "Sign in to your home server under Goals to tell Gemini about whole meals in your own words.")
+        } ?: Muted(if (m.canTell) "Add photos of labels and say what you had, like \"this wrap and 3 of these\". It goes straight into your diary. Tap a food under Eaten to change it." else "Sign in to your home server under Goals to tell Gemini about whole meals in your own words.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AddButton("Search", Icons.Default.Search, Modifier.weight(1f)) { m.openSearch() }
             AddButton("Barcode", Icons.Default.QrCodeScanner, Modifier.weight(1f)) { m.overlay = Overlay.Scan(ScanMode.BARCODE) }

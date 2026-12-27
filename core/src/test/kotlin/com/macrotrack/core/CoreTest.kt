@@ -82,6 +82,30 @@ class CoreTest {
         assertEquals(Macros(250.0, 31.0, 9.5, 8.2), eu.macros); assertEquals("100 g", eu.serving)
     }
 
+    /** Things real packages did to the reader. */
+    @Test fun realLabels() {
+        fun read(vararg rows: String) = LabelParser.parse(rows.toList())
+        read("Serving size", "1 tortilla (43g)", "Amount per serving", "Calories 70 MISS", "Total Fat 3.5g", "8% CARB BAL", "Total Carbohydrate 19g a great tasting soft tortill", "TOTAL CARBS FIBER", "Dietary Fiber 17g you can feel",
+            "Total Sugars Og 2g NET CARBS PER TO", "Protein 6g HIGH FIBER").let { assertEquals(Macros(70.0, 19.0, 3.5, 6.0), it.macros); assertTrue(it.sure); assertEquals("1 tortilla (43g)", it.serving) }
+        read("Amount per serving 130", "Calories", "% Daily Value*", "8%", "Total Fat 6g", "Total Carbohydrate 16g", "Dietary Fiber 2g", "Protein 29").let { assertEquals(Macros(130.0, 16.0, 6.0, 2.0), it.macros); assertTrue(it.sure) }
+        assertEquals(Macros(160.0, 1.0, 9.0, 16.0), read("Calories 160 Calories from Fat 80", "Total Fat 90 14%", "Total Carbohydrate less than 1g 1%", "Protein 16g", "Total Fat Less than 65g 80g").macros)
+        assertEquals(Macros(160.0, 4.0, 11.0, 12.0), read("Calories 160", "Total Fat 11g", "Total Carbohydrate 4g 1%", "Protein 12g 24%", "Fat 9 Carbohydrate 4 Protein 4").macros)
+        assertEquals(Macros(150.0, 21.0, 2.0, 13.0), read("Calories 150", "Fat/Lipides 2g", "Carbohydrate/Glucides 21 g", "Protein/Protéines 13 g").macros)
+        for (r in listOf(read("LOW CARB", "Protein bar 20g protein"), read("Calories 500", "Total Fat 1g", "Total Carbohydrate 5g", "Protein 2g"), read())) assertFalse(r.sure)
+        // Two columns, for 3 links and for 1: the first is the one the serving size describes.
+        read("Serving size 3 links (59g)", "3 Links 1 Link", "Calories 90 30", "% DV* % DV*", "Total Fat 5g 6% 1.5g 2%", "Saturated Fat 1.5g 8% 0.5g 3%", "Trans Fat 0g 0g", "Sodium 350mg 15% 120mg 5%", "Total Carb. 0g 0% 0g 0%", "Protein 10g 20% 3g 6%",
+            "LESS FAT COMPARISON INFORMATION", "FULLY COOKED CHICKEN SAUSAGE 5g FAT; FULLY").let { assertEquals(Macros(90.0, 0.0, 5.0, 10.0), it.macros); assertTrue(it.sure); assertTrue("3 links (59g): 90 calories" in it.inWords()) }
+        // The same label, held crooked or sideways.
+        val rows = listOf("Nutrition Facts" to null, "Calories" to "230", "Total Fat" to "8g", "Total Carbohydrate" to "37g", "Protein" to "3g")
+        for (degrees in listOf(0.0, 12.0, -20.0, 90.0, 180.0)) {
+            val a = Math.toRadians(degrees)
+            fun piece(t: String, x: Double, y: Double) = (t.length * 12.0).let { w -> SlantedText(t, listOf(x to y, x + w to y, x + w to y + 20, x to y + 20).map { (p, q) -> p * Math.cos(a) - q * Math.sin(a) to p * Math.sin(a) + q * Math.cos(a) }) }
+            val r = LabelParser.read(rows.flatMapIndexed { i, (n, v) -> listOfNotNull(piece(n, 0.0, i * 26.0), v?.let { piece(it, 420.0, i * 26.0) }) }.shuffled(kotlin.random.Random(2)))
+            assertEquals(Macros(230.0, 37.0, 8.0, 3.0), r.macros, "$degrees")
+        }
+        assertTrue(LabelParser.read(emptyList()).missing.size == 4)
+    }
+
     private fun server(vararg bodies: String, code: Int = 200, block: (MockWebServer, String) -> Unit) = MockWebServer().use { s ->
         bodies.forEach { s.enqueue(MockResponse().setBody(it).setResponseCode(code)) }
         s.start(); block(s, s.url("/").toString().trimEnd('/'))
@@ -223,6 +247,9 @@ class CoreTest {
         ask(ok) { it.describeMeal(meal) }.let { (r, sent) ->
             assertEquals(180.0, r.getOrThrow().single().total.kcal); assertEquals("large egg", r.getOrThrow()[0].brandSearch); assertEquals("gemini-3.5-flash-lite", sent.single().first)
             assertTrue("MINIMAL" in sent[0].second && "googleSearch" !in sent[0].second && "Jones Dairy" in sent[0].second)
+        }
+        ask(ok) { it.describeMeal("2 eggs this burrito wrap and 3 sausage links", listOf("QUJD", "REVG")) }.let { (r, sent) ->
+            assertTrue(r.isSuccess); assertTrue("QUJD" in sent[0].second && "REVG" in sent[0].second && "this wrap" in sent[0].second)
         }
         for (code in listOf(400, 404, 429, 503)) ask(code to "{}", ok) { it.describeMeal(meal) }.let { (r, sent) ->
             assertEquals(1, r.getOrThrow().size); assertEquals(listOf("gemini-3.5-flash-lite", "gemini-3.8-flash"), sent.map { it.first }); assertTrue("LOW" in sent[1].second)

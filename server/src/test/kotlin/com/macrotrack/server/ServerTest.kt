@@ -46,11 +46,11 @@ class ServerTest {
     @Test fun answersEveryKindOfRequest() {
         listOf("Eggs", "Soup", "Bowl", "Wrap").forEach { google.enqueue(answer(it)) }
         val c = client(login().token)
-        assertEquals("Eggs", c.describeMeal("eggs").single().name)
+        assertEquals("Eggs", c.describeMeal("eggs", listOf("UEhPVE8=")).single().name)
         assertEquals("Soup", c.readPhoto("QUJD").single().name)
         assertEquals(45.0, c.restaurant("Chipotle", Macros(600.0, 50.0, 20.0, 40.0), web = true).single().perServing.protein)
         assertEquals("Wrap", c.product("Olé Xtreme").single().name)
-        google.takeRequest()
+        assertTrue("UEhPVE8=" in google.takeRequest().body.readUtf8())
         val label = google.takeRequest()
         assertEquals("g-test", label.getHeader("x-goog-api-key"))
         assertTrue("QUJD" in label.body.readUtf8())

@@ -13,17 +13,20 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ExperimentalGetImage
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.UseCase
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -35,6 +38,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -45,17 +49,23 @@ import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.macrotrack.core.LabelParser
+import com.macrotrack.core.LabelResult
+import com.macrotrack.core.SlantedText
 import java.util.concurrent.Executors
 
 @Composable
-fun ScanScreen(mode: ScanMode, onBarcode: (String) -> Unit, onPhoto: (Bitmap) -> Unit, onClose: () -> Unit) {
+fun ScanScreen(mode: ScanMode, onBarcode: (String) -> Unit, onPhoto: (Bitmap) -> Unit, onLabel: (LabelResult) -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     var allowed by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
     LaunchedEffect(Unit) { if (!allowed) ask.launch(Manifest.permission.CAMERA) }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        if (allowed) Camera(mode, onBarcode, onPhoto)
+        if (allowed) Camera(mode, onBarcode, onPhoto, onLabel)
         else Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("MacroTrack needs the camera to scan barcodes and labels.", color = Color.White, textAlign = TextAlign.Center)
             Button({ context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))); onClose() }) { Text("Open settings") }
@@ -65,12 +75,12 @@ fun ScanScreen(mode: ScanMode, onBarcode: (String) -> Unit, onPhoto: (Bitmap) ->
 }
 
 @Composable
-private fun Camera(mode: ScanMode, onBarcode: (String) -> Unit, onPhoto: (Bitmap) -> Unit) {
+private fun Camera(mode: ScanMode, onBarcode: (String) -> Unit, onPhoto: (Bitmap) -> Unit, onLabel: (LabelResult) -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val view = remember { PreviewView(context).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE } }
-    // Sharp enough for small print. A phone's full 50 megapixels would be slow and could run out of memory.
-    val capture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+    // Waits for the focus and light to settle, and is sharp enough for small print. A phone's full 50 megapixels would be slow and could run out of memory.
+    val capture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
         .setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(ResolutionStrategy(Size(2048, 1536), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)).build()).build() }
     val shooter = remember { Executors.newSingleThreadExecutor() }
     DisposableEffect(Unit) { onDispose { shooter.shutdown() } }
@@ -84,6 +94,8 @@ private fun Camera(mode: ScanMode, onBarcode: (String) -> Unit, onPhoto: (Bitmap
         val worker = Executors.newSingleThreadExecutor()
         val scanner = BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(
             Barcode.FORMAT_UPC_A, Barcode.FORMAT_UPC_E, Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8).build())
+        val reader = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        var last: LabelResult? = null
         var provider: ProcessCameraProvider? = null
         var closed = false
         var found = false
@@ -93,21 +105,32 @@ private fun Camera(mode: ScanMode, onBarcode: (String) -> Unit, onPhoto: (Bitmap
             try {
                 val p = future.get().also { provider = it }
                 val preview = Preview.Builder().build().apply { surfaceProvider = view.surfaceProvider }
-                val useCase = if (mode == ScanMode.PHOTO) capture else ImageAnalysis.Builder()
-                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build().apply {
+                fun bind(vararg uses: UseCase) { p.unbindAll(); control = p.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, *uses).cameraControl }
+                if (mode == ScanMode.BARCODE) bind(ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build().apply {
+                    setAnalyzer(worker) { frame -> scan(frame, scanner) { code -> main.execute { if (!found && !closed) { found = true; onBarcode(code) } } } }
+                }) else if (mode == ScanMode.ATTACH) bind(capture) else {
+                    val live = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).setResolutionSelector(ResolutionSelector.Builder()
+                        .setResolutionStrategy(ResolutionStrategy(Size(1600, 1200), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)).build()).build().apply {
                         setAnalyzer(worker) { frame ->
-                            scan(frame, scanner) { code -> main.execute { if (!found && !closed) { found = true; onBarcode(code) } } }
+                            readLabel(frame, reader) { r -> main.execute {
+                                // Two frames in a row have to agree, so one blurry frame can't slip through.
+                                if (r.sure && r.macros == last?.macros && !found && !closed && !taking) { found = true; onLabel(r) }
+                                last = r.takeIf { it.sure }
+                            } }
                         }
                     }
-                p.unbindAll()
-                control = p.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, useCase).cameraControl
+                    // A few old phones can't do both at once, and taking a photo matters most.
+                    try { bind(capture, live) } catch (e: IllegalArgumentException) { bind(capture) }
+                }
             } catch (e: Exception) { problem = "The camera couldn't start. Close other apps that use it and try again." }
         }, main)
-        onDispose { closed = true; provider?.unbindAll(); worker.shutdown(); scanner.close() }
+        onDispose { closed = true; provider?.unbindAll(); worker.shutdown(); scanner.close(); reader.close() }
     }
 
     Box(Modifier.fillMaxSize()) {
-        AndroidView({ view }, Modifier.fillMaxSize())
+        AndroidView({ view }, Modifier.fillMaxSize().pointerInput(Unit) {
+            detectTapGestures { at -> control?.startFocusAndMetering(FocusMeteringAction.Builder(view.meteringPointFactory.createPoint(at.x, at.y)).build()) }
+        })
         Box(Modifier.align(Alignment.Center).fillMaxWidth(0.82f).fillMaxHeight(if (mode == ScanMode.BARCODE) 0.22f else 0.6f)
             .border(3.dp, Color.White, RoundedCornerShape(16.dp)))
         IconButton({ torch = !torch; control?.enableTorch(torch) }, Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(8.dp)) {
@@ -115,9 +138,10 @@ private fun Camera(mode: ScanMode, onBarcode: (String) -> Unit, onPhoto: (Bitmap
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).navigationBarsPadding().padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(if (mode == ScanMode.BARCODE) "Point at the barcode" else "Fill the frame with the food or its nutrition label", color = Color.White, style = MaterialTheme.typography.titleMedium)
+            Text(when (mode) { ScanMode.BARCODE -> "Point at the barcode"; ScanMode.ATTACH -> "Take a picture of the label or food"; else -> "Hold over a nutrition label to read it" }, color = Color.White, style = MaterialTheme.typography.titleMedium)
+            if (mode == ScanMode.PHOTO) Text("For food without a label, take a photo. Tap the picture to focus.", color = Color.White, textAlign = TextAlign.Center)
             problem?.let { Text(it, color = Color.White, textAlign = TextAlign.Center) }
-            if (mode == ScanMode.PHOTO) Button(enabled = !taking, onClick = {
+            if (mode != ScanMode.BARCODE) Button(enabled = !taking, onClick = {
                 taking = true; problem = null
                 val main = ContextCompat.getMainExecutor(context)
                 fun failed() = main.execute { taking = false; problem = "The photo didn't work. Try again." }
@@ -152,6 +176,20 @@ private fun scan(frame: ImageProxy, scanner: com.google.mlkit.vision.barcode.Bar
             }
         }
         .addOnCompleteListener { frame.close() }
+}
+
+@OptIn(ExperimentalGetImage::class)
+private fun readLabel(frame: ImageProxy, reader: TextRecognizer, onRead: (LabelResult) -> Unit) {
+    val image = frame.image ?: return frame.close()
+    try {
+        reader.process(InputImage.fromMediaImage(image, frame.imageInfo.rotationDegrees))
+            .addOnSuccessListener { t -> onRead(LabelParser.read(t.slanted())) }
+            .addOnCompleteListener { frame.close() }
+    } catch (e: Exception) { frame.close() } // The reader closes with the screen.
+}
+
+internal fun com.google.mlkit.vision.text.Text.slanted() = textBlocks.flatMap { it.lines }.mapNotNull { l ->
+    l.cornerPoints?.takeIf { it.size == 4 }?.let { c -> SlantedText(l.text, c.map { it.x.toDouble() to it.y.toDouble() }) }
 }
 
 /** Short barcodes on small packages are stored in the databases in their full 12-digit form. */

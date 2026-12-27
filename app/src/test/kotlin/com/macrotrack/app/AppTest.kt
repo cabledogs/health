@@ -140,7 +140,7 @@ class AppTest {
         val m = AppModel(RuntimeEnvironment.getApplication() as Application)
         val asked = mutableListOf<String>()
         var answer: () -> List<Food> = { listOf(Food("Chobani yogurt", "1 cup", Macros(120.0, 15.0, 0.0, 12.0), 2.0, "Gemini estimate"), Food("Skyline 3-way", "1 regular", Macros(700.0, 60.0, 38.0, 33.0), source = "Gemini estimate")) }
-        m.askGemini = { asked += it; answer() }
+        m.askGemini = { t, _ -> asked += t; answer() }
         rule.setContent { MacroTheme(m.accent, m.brightness) { App(m) } }
         fun say(text: String) {
             rule.onNode(hasSetTextAction()).performScrollTo().performTextReplacement(text)
@@ -160,14 +160,14 @@ class AppTest {
         rule.waitUntil(5000) { rule.waitForIdle(); m.state.foods.isEmpty() }
         // Nothing is blocked while Gemini thinks, and a slow one can be stopped.
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-        m.askGemini = { gate.await(); answer() }
+        m.askGemini = { _, _ -> gate.await(); answer() }
         val real = "I had two scrambled eggs a zero carb tortilla and three Jones Dairy Farms chicken sausages"
         say(real); waitFor("Adding: I had two scrambled eggs"); assertNull(m.busy); assertEquals("", m.prompt)
         shot("12-adding")
         rule.onNodeWithText("Stop").performScrollTo().performClick()
         rule.waitUntil(5000) { rule.waitForIdle(); m.asking.isEmpty() }
         assertEquals(real, m.prompt); gate.complete(Unit); rule.waitForIdle(); assertTrue(m.state.foods.isEmpty())
-        m.askGemini = { asked += it; answer() }
+        m.askGemini = { t, _ -> asked += t; answer() }
         // A food that depends on the brand is logged as an estimate, with real products offered in its place.
         answer = { listOf(Food("Zero carb tortilla", "1 tortilla", Macros(50.0, 12.0, 2.0, 5.0), source = "Gemini estimate", brandSearch = "zero net carb tortilla")) }
         m.findProducts = { q -> assertEquals("zero net carb tortilla", q); listOf(
@@ -181,6 +181,19 @@ class AppTest {
         assertEquals(1, m.state.foods.size); assertTrue(m.brandChoices.isEmpty())
         rule.onNodeWithText("Undo").performScrollTo().performClick()
         rule.waitUntil(5000) { rule.waitForIdle(); m.state.foods.isEmpty() }
+        // Photos go along with the words, and come back with them after a problem.
+        var sent = emptyList<Bitmap>()
+        val label = Bitmap.createBitmap(300, 400, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFFDDDDDD.toInt()) }
+        rule.runOnIdle { m.attach(label); m.attach(label) }
+        m.askGemini = { _, p -> sent = p; throw com.macrotrack.core.LookupException("Busy") }
+        rule.onNodeWithContentDescription("Photo 2").assertExists()
+        rule.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("2 eggs this burrito wrap and 3 sausage links")
+        shot("14-photos")
+        rule.onNodeWithContentDescription("Add what I ate").performClick()
+        rule.waitUntil(5000) { rule.waitForIdle(); m.photos.size == 2 && m.prompt.isNotEmpty() }
+        assertEquals(2, sent.size)
+        rule.onNodeWithContentDescription("Remove photo 1").performScrollTo().performClick(); rule.onNodeWithContentDescription("Remove photo 1").performClick()
+        m.askGemini = { t, _ -> asked += t; answer() }
         // When it fails, nothing is added and the words are kept.
         for (a in listOf<() -> List<Food>>({ emptyList() }, { throw com.macrotrack.core.LookupException("Limit reached") }, { throw com.macrotrack.core.ServerDownException() })) {
             answer = a; val n = asked.size
