@@ -210,6 +210,41 @@ class CoreTest {
         }
     }
 
+    @Test fun mealsUseTheFastModel() {
+        val ok = 200 to gemini("""{"foods":[{"name":"Egg","serving":"1","note":"","brand_search":"large egg","quantity":2,"kcal":90,"carbs_g":1,"fat_g":7,"protein_g":6}]}""")
+        val meal = "I had two scrambled eggs a zero carb tortilla and three Jones Dairy Farms chicken sausages"
+        // The phone leaves this one to Gemini.
+        assertTrue(MealParser.parse(meal).map { LocalFoods.sure(it) }.any { it == null })
+        fun ask(vararg a: Pair<Int, String>, work: (GeminiClient) -> List<Food>) = MockWebServer().use { s ->
+            a.forEach { s.enqueue(MockResponse().setResponseCode(it.first).setBody(it.second)) }; s.start()
+            val r = runCatching { work(GeminiClient(OkHttpClient(), "k", base = s.url("/").toString().trimEnd('/'))) }
+            r to List(s.requestCount) { s.takeRequest().let { q -> q.path!!.substringAfterLast('/').substringBefore(':') to q.body.readUtf8() } }
+        }
+        ask(ok) { it.describeMeal(meal) }.let { (r, sent) ->
+            assertEquals(180.0, r.getOrThrow().single().total.kcal); assertEquals("large egg", r.getOrThrow()[0].brandSearch); assertEquals("gemini-3.5-flash-lite", sent.single().first)
+            assertTrue("MINIMAL" in sent[0].second && "googleSearch" !in sent[0].second && "Jones Dairy" in sent[0].second)
+        }
+        for (code in listOf(400, 404, 429, 503)) ask(code to "{}", ok) { it.describeMeal(meal) }.let { (r, sent) ->
+            assertEquals(1, r.getOrThrow().size); assertEquals(listOf("gemini-3.5-flash-lite", "gemini-3.8-flash"), sent.map { it.first }); assertTrue("LOW" in sent[1].second)
+        }
+        // Photos start with the better model and use the other one when it's busy.
+        ask(503 to "{}", ok) { it.readPhoto("QUJD") }.let { (r, sent) -> assertTrue(r.isSuccess); assertEquals(listOf("gemini-3.8-flash", "gemini-3.5-flash-lite"), sent.map { it.first }) }
+        ask(429 to "{}", 429 to "{}") { it.describeMeal(meal) }.let { (r, _) -> assertTrue("usage limit" in r.exceptionOrNull()!!.message!!) }
+        ask(ok, 429 to "{}") { g -> g.check().let { c -> assertEquals(listOf(true, false), c.map { it.first }); assertTrue("working" in c[0].second && "usage limit" in c[1].second) }; emptyList() }.let { (r, _) -> r.getOrThrow() }
+        ask(403 to "{}") { it.describeMeal(meal) }.let { (r, sent) -> assertTrue("API key" in r.exceptionOrNull()!!.message!!); assertEquals(1, sent.size) }
+    }
+
+    @Test fun brandOptions() {
+        fun f(name: String, serving: String, kcal: Double, q: Double = 1.0) = Food(name, serving, Macros(kcal, 1.0, 1.0, 1.0), q, "Open Food Facts")
+        val wrap = f("Zero carb tortilla", "1 tortilla", 50.0)
+        val o = Brands.options(wrap, listOf(f("Mission Zero Net Carb Tortillas", "3 tortillas (54 g)", 129.0), f("OLE Mexican Foods Xtreme Wellness! High Fiber Zero Net Carbs Tortilla Wraps", "1 tortilla (42 g)", 60.0),
+            f("Ole Mexican foods High fiber zero net carbs tortilla wraps", "1 tortilla (42 g)", 60.0), f("Mission B", "100 g", 200.0), f("Mission Zero", "1 tortilla (18 g)", 25.0), f("Mission Big", "1 tortilla (40 g)", 80.0), f("Unknown", "1 tortilla", 0.0)))
+        assertEquals(listOf("Mission", "OLE", "Mission"), o.map { it.name.substringBefore(' ') }); assertEquals(listOf(43.0, 60.0, 25.0), o.map { it.total.kcal })
+        val sausages = f("Chicken sausage", "1 link", 40.0, 3.0)
+        assertEquals(1.0, Brands.quantity(sausages, f("Jones", "3 links (59 g)", 90.0)), 1e-9); assertEquals(0.75, Brands.quantity(sausages, f("Jones", "4 LINKS (56 g)", 110.0)), 1e-9)
+        assertEquals(3.0, Brands.quantity(sausages, f("Jones", "56 g", 110.0)), 1e-9); assertEquals(1.5, Brands.quantity(f("Yogurt", "1 cup (240 g)", 100.0), f("Y", "160 g", 90.0)), 1e-9)
+    }
+
     @Test fun recipePages() {
         val r = RecipeReader.parse("""<title>x</title><script type="application/ld+json">{"@graph":[{"@type":"WebPage"},{"@type":["Recipe"],"name":"Mum&#39;s Chili","recipeYield":["6","6 servings"],
             "recipeIngredient":["1 lb beef","2 cans beans"],"nutrition":{"@type":"NutritionInformation","calories":"1,024 kcal","carbohydrateContent":"80,5 g","fatContent":"40 g","proteinContent":"85 grams"}}]}</script>""")
@@ -246,14 +281,10 @@ class CoreTest {
     }
 
     @Test fun geminiWithoutWebSearch() {
-        val soup = gemini("""{"foods":[{"name":"Soup","serving":"1","note":"","quantity":1,"kcal":90,"carbs_g":9,"fat_g":2,"protein_g":5}]}""")
         for (refusals in listOf(listOf(429), listOf(400, 400), listOf(400, 429))) MockWebServer().use { s ->
             refusals.forEach { s.enqueue(MockResponse().setResponseCode(it).setBody("{}")) }
-            s.enqueue(MockResponse().setBody(soup)); refusals.forEach { s.enqueue(MockResponse().setResponseCode(it).setBody("{}")) }; s.start()
+            s.start()
             val g = GeminiClient(OkHttpClient(), "k", base = s.url("/").toString().trimEnd('/'))
-            assertEquals("Soup", g.describeMeal("soup").single().name)
-            repeat(refusals.size) { assertTrue("googleSearch" in s.takeRequest().body.readUtf8()) }
-            assertTrue("googleSearch" !in s.takeRequest().body.readUtf8())
             assertTrue("billing" in assertFailsWith<LookupException> { g.product("soup") }.message!!)
         }
     }

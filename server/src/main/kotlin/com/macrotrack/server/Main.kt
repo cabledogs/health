@@ -126,7 +126,14 @@ fun main(args: Array<String>) {
     val limit = System.getenv("DAILY_LIMIT")?.toIntOrNull() ?: 100
     val model = System.getenv("GEMINI_MODEL")?.trim()?.ifEmpty { null } ?: GeminiClient.DEFAULT_MODEL
     val accounts = Accounts(folder)
-    val gemini = GeminiClient(OkHttpClient(), key, model)
+    val fast = System.getenv("GEMINI_FAST_MODEL")?.trim()?.ifEmpty { null } ?: GeminiClient.FAST_MODEL
+    val gemini = GeminiClient(OkHttpClient(), key, model, fastModel = fast)
+    if (args.firstOrNull() == "gemini") {
+        val results = gemini.check()
+        results.forEach { println(it.second) }
+        println(when { results.all { it.first } -> "Your Gemini key is working."; results.any { it.first } -> "Your Gemini key is working, but one model isn't answering. The app uses the other one meanwhile."; else -> "Gemini isn't working yet. The lines above say why." })
+        exitProcess(if (results.any { it.first }) 0 else 1)
+    }
     val menus = Menus(folder, OkHttpClient(), gemini, System.getenv("HFF_API_KEY")?.trim()?.ifEmpty { null })
     val server = Server(gemini, accounts, limit, Identity(folder), ServerClient.DEFAULT_PORT, menus)
     server.start()

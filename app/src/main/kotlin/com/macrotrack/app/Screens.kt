@@ -76,11 +76,27 @@ fun TodayScreen(m: AppModel) {
                 if (m.prompt.isBlank()) IconButton(speak) { Icon(Icons.Default.Mic, "Say what you had") }
                 else IconButton({ m.tell(m.prompt) }) { Icon(Icons.AutoMirrored.Filled.Send, "Add what I ate") }
             })
+        m.asking.forEach { a ->
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                Muted("Adding: ${a.text}", Modifier.weight(1f))
+                TextButton({ m.stopAsking(a) }) { Text("Stop") }
+            }
+        }
         m.added?.let { a ->
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 val total = a.foods.fold(Macros()) { t, f -> t + f.total }
                 Text("Added ${a.foods.joinToString { it.name }}: ${total.kcal.roundToInt()} cal", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
                 TextButton(m::undoAdded) { Text("Undo") }
+            }
+            m.brandChoices.forEach { c ->
+                Heading("Which ${c.food.name}?")
+                Muted("An estimate is logged. Tap the one you had to use its label instead.")
+                c.options.forEachIndexed { i, o ->
+                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    FoodRow(o.name, "${o.quantity.show()} × ${o.serving}", o.total, Modifier.clickable(onClickLabel = "Use this") { m.chooseBrand(c, o) })
+                }
+                TextButton({ m.chooseBrand(c, null) }) { Text("Keep the estimate") }
             }
         } ?: Muted(if (m.canTell) "It goes straight into your diary. Tap a food under Eaten to change it." else "Sign in to your home server under Goals to tell Gemini about whole meals in your own words.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

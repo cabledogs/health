@@ -120,7 +120,14 @@ restaurants work as described under [Restaurant menus](#restaurant-menus), and t
 **Recipes.** The phone opens recipe links itself and uses the nutrition the page publishes. Pasted recipes, and pages without nutrition,
 come here to be estimated by Gemini; that doesn't use web search.
 
-**Model.** The default is `gemini-3.8-flash`. To use another, set `GEMINI_MODEL` in `.env` (or add it as a line in `key.env` on Unraid)
+**Is the key working?** This asks each model one small question and prints how long it took:
+
+```bash
+docker exec macrotrack-server gemini
+```
+
+**Models.** Meals you type or say go to `gemini-3.5-flash-lite`, which answers sooner; `GEMINI_FAST_MODEL` changes it. If it fails, the main model answers,
+and it steps in for the main model on photos, recipes and menus. The main model's default is `gemini-3.8-flash`. To use another, set `GEMINI_MODEL` in `.env` (or add it as a line in `key.env` on Unraid)
 and recreate the container.
 
 **Update:** `git pull`, then `docker compose up -d --build`.

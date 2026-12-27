@@ -22,6 +22,8 @@ data class Food(
     val source: String,
     /** Something the user should check, shown on the confirm screen. */
     val note: String? = null,
+    /** For a packaged food whose numbers depend on the brand: what to look for in the product databases. */
+    val brandSearch: String? = null,
 ) {
     val total get() = perServing * quantity
 }

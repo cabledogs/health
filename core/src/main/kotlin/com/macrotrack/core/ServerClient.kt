@@ -29,14 +29,14 @@ class ServerDownException(cause: Throwable? = null) : Exception("Your server did
 /** [token] comes from [login]. The password itself is never kept. */
 class ServerClient(http: OkHttpClient, private val address: () -> String, private val token: () -> String) {
     private val http = http.newBuilder().readTimeout(6, TimeUnit.MINUTES).build()
-    private val photoHttp = http.newBuilder().writeTimeout(30, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).callTimeout(75, TimeUnit.SECONDS).build()
+    private val quickHttp = http.newBuilder().writeTimeout(30, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).callTimeout(75, TimeUnit.SECONDS).build()
 
     fun logout() { call("v1/logout", "{}") }
-    fun describeMeal(text: String) = call("v1/meal", json.encodeToString(MealRequest.serializer(), MealRequest(text))).foods
+    fun describeMeal(text: String) = call("v1/meal", json.encodeToString(MealRequest.serializer(), MealRequest(text)), quickHttp).foods
     fun product(name: String) = call("v1/product", json.encodeToString(ProductRequest.serializer(), ProductRequest(name))).foods
     fun recipe(text: String) = call("v1/recipe", json.encodeToString(RecipeRequest.serializer(), RecipeRequest(text))).foods
-    /** Falls back to the phone sooner than other requests, since it can read labels itself. */
-    fun readPhoto(jpegBase64: String) = call("v1/label", json.encodeToString(LabelRequest.serializer(), LabelRequest(jpegBase64)), photoHttp).foods
+    /** Falls back to the phone sooner than slow requests, since it can read labels itself. */
+    fun readPhoto(jpegBase64: String) = call("v1/label", json.encodeToString(LabelRequest.serializer(), LabelRequest(jpegBase64)), quickHttp).foods
     /** Uses the menus saved on the server, or searches the web when [web] is set. */
     fun restaurant(name: String, budget: Macros, web: Boolean) = call("v1/restaurant", json.encodeToString(RestaurantRequest.serializer(), RestaurantRequest(name, budget, web))).foods
 

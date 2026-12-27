@@ -158,11 +158,34 @@ class AppTest {
         say("two eggs and a slice of toast"); waitFor("Undo"); assertEquals(1, asked.size)
         rule.onNodeWithText("Undo").performScrollTo().performClick()
         rule.waitUntil(5000) { rule.waitForIdle(); m.state.foods.isEmpty() }
+        // Nothing is blocked while Gemini thinks, and a slow one can be stopped.
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        m.askGemini = { gate.await(); answer() }
+        val real = "I had two scrambled eggs a zero carb tortilla and three Jones Dairy Farms chicken sausages"
+        say(real); waitFor("Adding: I had two scrambled eggs"); assertNull(m.busy); assertEquals("", m.prompt)
+        shot("12-adding")
+        rule.onNodeWithText("Stop").performScrollTo().performClick()
+        rule.waitUntil(5000) { rule.waitForIdle(); m.asking.isEmpty() }
+        assertEquals(real, m.prompt); gate.complete(Unit); rule.waitForIdle(); assertTrue(m.state.foods.isEmpty())
+        m.askGemini = { asked += it; answer() }
+        // A food that depends on the brand is logged as an estimate, with real products offered in its place.
+        answer = { listOf(Food("Zero carb tortilla", "1 tortilla", Macros(50.0, 12.0, 2.0, 5.0), source = "Gemini estimate", brandSearch = "zero net carb tortilla")) }
+        m.findProducts = { q -> assertEquals("zero net carb tortilla", q); listOf(
+            Food("Mission Zero Net Carb Tortillas", "3 tortillas (54 g)", Macros(129.0, 19.0, 5.0, 5.0), source = "Open Food Facts"),
+            Food("OLE Mexican Foods Xtreme Wellness! High Fiber Zero Net Carbs Tortilla Wraps", "1 tortilla (42 g)", Macros(60.0, 13.0, 2.0, 5.0), source = "Open Food Facts")) }
+        say(real); waitFor("Which Zero carb tortilla?")
+        assertEquals(50.0, m.state.eaten.kcal, 0.01)
+        shot("13-brands")
+        rule.onNodeWithText("Xtreme Wellness", substring = true).performScrollTo().performClick()
+        rule.waitUntil(5000) { rule.waitForIdle(); m.state.eaten.kcal == 60.0 }
+        assertEquals(1, m.state.foods.size); assertTrue(m.brandChoices.isEmpty())
+        rule.onNodeWithText("Undo").performScrollTo().performClick()
+        rule.waitUntil(5000) { rule.waitForIdle(); m.state.foods.isEmpty() }
         // When it fails, nothing is added and the words are kept.
         for (a in listOf<() -> List<Food>>({ emptyList() }, { throw com.macrotrack.core.LookupException("Limit reached") }, { throw com.macrotrack.core.ServerDownException() })) {
             answer = a; val n = asked.size
             say("a skyline 3-way")
-            rule.waitUntil(5000) { rule.waitForIdle(); asked.size == n + 1 && m.busy == null }
+            rule.waitUntil(5000) { rule.waitForIdle(); asked.size == n + 1 && m.asking.isEmpty() && m.prompt.isNotEmpty() }
             assertEquals("a skyline 3-way", m.prompt); assertNull(m.added); assertTrue(m.state.foods.isEmpty())
         }
     }

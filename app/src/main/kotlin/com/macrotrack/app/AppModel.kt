@@ -31,6 +31,9 @@ import kotlin.coroutines.resumeWithException
 
 enum class Tab(val label: String) { TODAY("Today"), EAT_OUT("Eat out"), EXERCISE("Exercise"), GOALS("Goals") }
 /** Foods the prompt just added, so they can be taken back. */
+/** Real products that could be the [food] logged as entry [id]. */
+data class BrandChoice(val id: Long, val day: LocalDate, val food: Food, val options: List<Food>)
+data class Asking(val text: String, val day: LocalDate)
 data class Added(val day: LocalDate, val foods: List<Food>, val ids: List<Long>)
 
 enum class ScanMode { BARCODE, PHOTO }
@@ -116,13 +119,18 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     init { viewModelScope.launch(Dispatchers.Default) { LocalFoods.warmUp() } }
 
-    fun showDay(d: LocalDate) { if (!d.isAfter(LocalDate.now())) { day = d; added = null; refresh() } }
+    fun showDay(d: LocalDate) { if (!d.isAfter(LocalDate.now())) { day = d; forgetAdded(); refresh() } }
 
     // ---- Adding food ----
 
-    /** What's typed in the prompt. It stays there when something goes wrong, so it can be sent again. */
+    /** What's typed in the prompt. It comes back when something goes wrong, so it can be sent again. */
     var prompt by mutableStateOf("")
     var added by mutableStateOf<Added?>(null); private set
+    /** Meals still being worked out. The app stays usable meanwhile. */
+    val asking = mutableStateListOf<Asking>()
+    val brandChoices = mutableStateListOf<BrandChoice>()
+    internal var findProducts: (String) -> List<Food> = { database.search(it) }
+    private val askJobs = HashMap<Asking, Job>()
     /** Replaced in tests. */
     internal var askGemini: (suspend (String) -> List<Food>)? = null
     val canTell get() = hasServer || askGemini != null
@@ -132,22 +140,59 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (text.isBlank()) return
         prompt = text
         if (!canTell || RecipeReader.findLink(text) != null) { prompt = ""; return lookUp(text) }
-        val on = day
-        added = null
-        run("Adding what you ate") {
-            // Meals made only of everyday foods don't have to wait for Gemini.
-            val known = withContext(Dispatchers.Default) { MealParser.parse(text).map { LocalFoods.sure(it) } }
-            val foods = if (known.isNotEmpty() && known.all { it != null }) known.filterNotNull()
-                else try { askGemini?.invoke(text) ?: withContext(Dispatchers.IO) { server.describeMeal(text) } } catch (e: ServerDownException) { message = "Your server didn't answer. Try again shortly."; return@run }
-            if (foods.isEmpty()) { message = "Gemini didn't find any food in that. Try saying it another way."; return@run }
-            val named = foods.map { it.copy(name = it.name.trim().ifBlank { "Food" }) }
-            added = Added(on, named, withContext(Dispatchers.IO) { named.map { diary.saveFood(on, it) } })
-            prompt = ""
-            refresh()
+        val one = Asking(text.trim(), day)
+        if (one in asking) return
+        forgetAdded(); prompt = ""; asking += one
+        askJobs[one] = viewModelScope.launch {
+            var problem: String? = null
+            try {
+                // Meals made only of everyday foods don't have to wait for Gemini.
+                val known = withContext(Dispatchers.Default) { MealParser.parse(text).map { LocalFoods.sure(it) } }
+                val foods = if (known.isNotEmpty() && known.all { it != null }) known.filterNotNull()
+                    else askGemini?.invoke(text) ?: withContext(Dispatchers.IO) { server.describeMeal(text) }
+                if (foods.isEmpty()) problem = "Gemini didn't find any food in that. Try saying it another way."
+                else {
+                    val named = foods.map { it.copy(name = it.name.trim().ifBlank { "Food" }) }
+                    val ids = withContext(Dispatchers.IO) { named.map { diary.saveFood(one.day, it) } }
+                    brandChoices.clear()
+                    added = Added(one.day, named, ids)
+                    refresh()
+                    named.zip(ids).filter { it.first.brandSearch != null }.take(4).forEach { (f, id) -> offerBrands(one.day, f, id) }
+                }
+            }
+            catch (e: CancellationException) { throw e }
+            catch (e: ServerDownException) { problem = "Your server didn't answer. Try again shortly." }
+            catch (e: LookupException) { problem = e.message }
+            catch (e: Exception) { problem = "Something went wrong. Try again." }
+            finally { asking -= one; askJobs -= one }
+            if (problem != null) { message = problem; if (prompt.isBlank()) prompt = text }
         }
     }
 
-    fun undoAdded() { val a = added ?: return; added = null; change { a.ids.forEach { diary.delete("food", it) } } }
+    private fun forgetAdded() { added = null; brandChoices.clear() }
+
+    fun stopAsking(a: Asking) { askJobs.remove(a)?.cancel(); asking -= a; if (prompt.isBlank()) prompt = a.text }
+
+    /** The estimate is already logged, so this is only an offer: when it finds nothing, nothing is shown. */
+    private fun offerBrands(on: LocalDate, food: Food, id: Long) {
+        viewModelScope.launch {
+            suspend fun find() = withContext(Dispatchers.IO) { runCatching { Brands.options(food, findProducts(food.brandSearch!!)) } }
+            // The product database is often busy for a few seconds.
+            val found = find().getOrElse { delay(4000); find().getOrDefault(emptyList()) }
+            // The food may have been taken back or deleted meanwhile.
+            if (found.isNotEmpty() && added?.ids?.contains(id) == true) brandChoices += BrandChoice(id, on, food, found)
+        }
+    }
+
+    /** Replaces the estimate with [option], or keeps it when that's null. */
+    fun chooseBrand(c: BrandChoice, option: Food?) {
+        brandChoices -= c
+        if (option == null) return
+        added = added?.let { a -> a.copy(foods = a.foods.mapIndexed { i, f -> if (a.ids[i] == c.id) option else f }) }
+        change { diary.saveFood(c.day, option, c.id) }
+    }
+
+    fun undoAdded() { val a = added ?: return; forgetAdded(); change { a.ids.forEach { diary.delete("food", it) } } }
 
     fun lookUp(text: String) {
         if (text.isBlank()) return
@@ -280,11 +325,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val id = (overlay as? Overlay.Review)?.editing
         val foods = drafts.map { it.copy(name = it.name.trim().ifBlank { "Food" }) }
         val on = day
-        added = null; overlay = null; tab = Tab.TODAY
+        forgetAdded(); overlay = null; tab = Tab.TODAY
         viewModelScope.launch { withContext(Dispatchers.IO) { foods.forEach { diary.saveFood(on, it, id) } }; refresh() }
     }
 
-    fun deleteFood(id: Long) { added = null; change { diary.delete("food", id) } }
+    fun deleteFood(id: Long) { forgetAdded(); change { diary.delete("food", id) } }
 
     // ---- Exercise ----
 

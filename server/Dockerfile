@@ -1,7 +1,7 @@
 FROM eclipse-temurin:21-jre
 RUN mkdir /data && chown 1000:1000 /data
 COPY macrotrack-server.jar /app.jar
-RUN for c in account menu; do printf '#!/bin/sh\nexec java -jar /app.jar %s "$@"\n' $c > /usr/local/bin/$c && chmod 755 /usr/local/bin/$c; done
+RUN for c in account menu gemini; do printf '#!/bin/sh\nexec java -jar /app.jar %s "$@"\n' $c > /usr/local/bin/$c && chmod 755 /usr/local/bin/$c; done
 USER 1000
 VOLUME /data
 EXPOSE 1987

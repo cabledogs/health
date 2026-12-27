@@ -9,6 +9,7 @@ services:
     environment:
       GEMINI_API_KEY: ${GEMINI_API_KEY}
       GEMINI_MODEL: ${GEMINI_MODEL:-}
+      GEMINI_FAST_MODEL: ${GEMINI_FAST_MODEL:-}
       DAILY_LIMIT: ${DAILY_LIMIT:-100}
       HFF_API_KEY: ${HFF_API_KEY:-}
     # Holds the accounts and menus. Deleting it means creating the accounts again.
