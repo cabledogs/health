@@ -30,6 +30,9 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 enum class Tab(val label: String) { TODAY("Today"), EAT_OUT("Eat out"), EXERCISE("Exercise"), GOALS("Goals") }
+/** Foods the prompt just added, so they can be taken back. */
+data class Added(val day: LocalDate, val foods: List<Food>, val ids: List<Long>)
+
 enum class ScanMode { BARCODE, PHOTO }
 
 sealed interface Overlay {
@@ -113,9 +116,38 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     init { viewModelScope.launch(Dispatchers.Default) { LocalFoods.warmUp() } }
 
-    fun showDay(d: LocalDate) { if (!d.isAfter(LocalDate.now())) { day = d; refresh() } }
+    fun showDay(d: LocalDate) { if (!d.isAfter(LocalDate.now())) { day = d; added = null; refresh() } }
 
     // ---- Adding food ----
+
+    /** What's typed in the prompt. It stays there when something goes wrong, so it can be sent again. */
+    var prompt by mutableStateOf("")
+    var added by mutableStateOf<Added?>(null); private set
+    /** Replaced in tests. */
+    internal var askGemini: (suspend (String) -> List<Food>)? = null
+    val canTell get() = hasServer || askGemini != null
+
+    /** Adds whatever [text] says was eaten straight to the diary. Without a server it can't be trusted that far, so the foods are shown first. */
+    fun tell(text: String) {
+        if (text.isBlank()) return
+        prompt = text
+        if (!canTell || RecipeReader.findLink(text) != null) { prompt = ""; return lookUp(text) }
+        val on = day
+        added = null
+        run("Adding what you ate") {
+            // Meals made only of everyday foods don't have to wait for Gemini.
+            val known = withContext(Dispatchers.Default) { MealParser.parse(text).map { LocalFoods.sure(it) } }
+            val foods = if (known.isNotEmpty() && known.all { it != null }) known.filterNotNull()
+                else try { askGemini?.invoke(text) ?: withContext(Dispatchers.IO) { server.describeMeal(text) } } catch (e: ServerDownException) { message = "Your server didn't answer. Try again shortly."; return@run }
+            if (foods.isEmpty()) { message = "Gemini didn't find any food in that. Try saying it another way."; return@run }
+            val named = foods.map { it.copy(name = it.name.trim().ifBlank { "Food" }) }
+            added = Added(on, named, withContext(Dispatchers.IO) { named.map { diary.saveFood(on, it) } })
+            prompt = ""
+            refresh()
+        }
+    }
+
+    fun undoAdded() { val a = added ?: return; added = null; change { a.ids.forEach { diary.delete("food", it) } } }
 
     fun lookUp(text: String) {
         if (text.isBlank()) return
@@ -248,11 +280,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val id = (overlay as? Overlay.Review)?.editing
         val foods = drafts.map { it.copy(name = it.name.trim().ifBlank { "Food" }) }
         val on = day
-        overlay = null; tab = Tab.TODAY
+        added = null; overlay = null; tab = Tab.TODAY
         viewModelScope.launch { withContext(Dispatchers.IO) { foods.forEach { diary.saveFood(on, it, id) } }; refresh() }
     }
 
-    fun deleteFood(id: Long) = change { diary.delete("food", id) }
+    fun deleteFood(id: Long) { added = null; change { diary.delete("food", id) } }
 
     // ---- Exercise ----
 

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.macrotrack.core.*
 import androidx.compose.ui.graphics.luminance
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -133,6 +134,37 @@ class AppTest {
         rule.onNodeWithText("Cancel").performScrollTo().performClick()
         rule.onNodeWithContentDescription("Delete Oatmeal").performScrollTo().performClick()
         rule.waitUntil(5000) { rule.waitForIdle(); m.state.foods.isEmpty() }
+    }
+
+    @Test fun tellGemini() {
+        val m = AppModel(RuntimeEnvironment.getApplication() as Application)
+        val asked = mutableListOf<String>()
+        var answer: () -> List<Food> = { listOf(Food("Chobani yogurt", "1 cup", Macros(120.0, 15.0, 0.0, 12.0), 2.0, "Gemini estimate"), Food("Skyline 3-way", "1 regular", Macros(700.0, 60.0, 38.0, 33.0), source = "Gemini estimate")) }
+        m.askGemini = { asked += it; answer() }
+        rule.setContent { MacroTheme(m.accent, m.brightness) { App(m) } }
+        fun say(text: String) {
+            rule.onNode(hasSetTextAction()).performScrollTo().performTextReplacement(text)
+            rule.onNodeWithContentDescription("Add what I ate").performClick()
+        }
+        // Everything is added at once, without a screen to confirm, and can be taken back.
+        say("I ate two chobani yogurts and a skyline 3-way")
+        waitFor("Added Chobani yogurt, Skyline 3-way: 940 cal")
+        rule.waitUntil(5000) { rule.waitForIdle(); m.state.foods.size == 2 }
+        assertNull(m.overlay); assertEquals("", m.prompt); assertEquals(940.0, m.state.eaten.kcal, 0.01)
+        shot("11-prompt")
+        rule.onNodeWithText("Undo").performScrollTo().performClick()
+        rule.waitUntil(5000) { rule.waitForIdle(); m.state.foods.isEmpty() }
+        // Everyday foods don't wait for Gemini.
+        say("two eggs and a slice of toast"); waitFor("Undo"); assertEquals(1, asked.size)
+        rule.onNodeWithText("Undo").performScrollTo().performClick()
+        rule.waitUntil(5000) { rule.waitForIdle(); m.state.foods.isEmpty() }
+        // When it fails, nothing is added and the words are kept.
+        for (a in listOf<() -> List<Food>>({ emptyList() }, { throw com.macrotrack.core.LookupException("Limit reached") }, { throw com.macrotrack.core.ServerDownException() })) {
+            answer = a; val n = asked.size
+            say("a skyline 3-way")
+            rule.waitUntil(5000) { rule.waitForIdle(); asked.size == n + 1 && m.busy == null }
+            assertEquals("a skyline 3-way", m.prompt); assertNull(m.added); assertTrue(m.state.foods.isEmpty())
+        }
     }
 
     @Test fun colorsAreReadable() {

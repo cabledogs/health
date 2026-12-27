@@ -37,14 +37,15 @@ class Store(context: Context) : SQLiteOpenHelper(context, "macrotrack.db", null,
 
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = Unit
 
-    fun saveFood(day: LocalDate, f: Food, id: Long? = null) {
+    fun saveFood(day: LocalDate, f: Food, id: Long? = null): Long {
         val v = ContentValues().apply {
             put("day", day.toEpochDay()); put("name", f.name); put("serving", f.serving); put("quantity", f.quantity)
             put("kcal", f.perServing.kcal); put("carbs", f.perServing.carbs); put("fat", f.perServing.fat)
             put("protein", f.perServing.protein); put("source", f.source)
         }
-        if (id == null) writableDatabase.insertOrThrow("food", null, v)
-        else writableDatabase.update("food", v, "id=?", arrayOf("$id"))
+        if (id == null) return writableDatabase.insertOrThrow("food", null, v)
+        writableDatabase.update("food", v, "id=?", arrayOf("$id"))
+        return id
     }
 
     fun foods(day: LocalDate) = query("SELECT id,name,serving,quantity,kcal,carbs,fat,protein,source FROM food WHERE day=? ORDER BY id", day.toEpochDay()) {

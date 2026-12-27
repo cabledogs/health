@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -38,9 +39,7 @@ import kotlin.math.roundToInt
 @Composable
 fun TodayScreen(m: AppModel) {
     val today = LocalDate.now()
-    var text by rememberSaveable { mutableStateOf("") }
-    val speak = rememberSpeech("What did you have?", { m.message = it }) { m.lookUp(it) }
-    fun submit() { m.lookUp(text); text = "" }
+    val speak = rememberSpeech("What did you have?", { m.message = it }) { m.tell(it) }
 
     Page("MacroTrack") {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -69,13 +68,21 @@ fun TodayScreen(m: AppModel) {
             GoalBar("Protein", eaten.protein, target.protein, "g", NutrientColors.protein, overIsBad = false)
         }
 
-        Heading("Add food")
-        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), placeholder = { Text("Two eggs and toast") },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { submit() }),
+        Heading(if (m.canTell) "Tell Gemini what you ate" else "Add food")
+        OutlinedTextField(m.prompt, { m.prompt = it }, Modifier.fillMaxWidth(), minLines = if (m.canTell) 3 else 1, maxLines = 8,
+            placeholder = { Text(if (m.canTell) "I had two scrambled eggs, toast with butter and a large coffee with cream" else "Two eggs and toast") },
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { m.tell(m.prompt) }),
             trailingIcon = {
-                if (text.isBlank()) IconButton(speak) { Icon(Icons.Default.Mic, "Say what you had") }
-                else IconButton(::submit) { Icon(Icons.AutoMirrored.Filled.Send, "Look it up") }
+                if (m.prompt.isBlank()) IconButton(speak) { Icon(Icons.Default.Mic, "Say what you had") }
+                else IconButton({ m.tell(m.prompt) }) { Icon(Icons.AutoMirrored.Filled.Send, "Add what I ate") }
             })
+        m.added?.let { a ->
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                val total = a.foods.fold(Macros()) { t, f -> t + f.total }
+                Text("Added ${a.foods.joinToString { it.name }}: ${total.kcal.roundToInt()} cal", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
+                TextButton(m::undoAdded) { Text("Undo") }
+            }
+        } ?: Muted(if (m.canTell) "It goes straight into your diary. Tap a food under Eaten to change it." else "Sign in to your home server under Goals to tell Gemini about whole meals in your own words.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AddButton("Search", Icons.Default.Search, Modifier.weight(1f)) { m.openSearch() }
             AddButton("Barcode", Icons.Default.QrCodeScanner, Modifier.weight(1f)) { m.overlay = Overlay.Scan(ScanMode.BARCODE) }
