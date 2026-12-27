@@ -87,7 +87,7 @@ class HomeMeals(
     }
 
     private fun find(i: Item): Food? = when {
-        i.kind == "restaurant" && i.brand.isNotEmpty() -> LocalFoods.matching(dishes(i.brand, i.food), i.food).filter { it.perServing.kcal > 0 }
+        i.kind == "restaurant" && i.brand.isNotEmpty() -> LocalFoods.forgiving(dishes(i.brand, i.food), i.food).filter { it.perServing.kcal > 0 }
             .minWithOrNull(compareBy({ oddSize(it.name, "${i.food} ${i.size.orEmpty()}") }, { i.size != null && i.size !in it.name.lowercase() }, { it.name.length }))
             // The wrong size is worse than asking.
             ?.takeIf { f -> i.size == null || oddSize("${f.name} ${f.serving}", "${i.food} ${i.size}") == 0 }?.takeIf { i.unit == null || i.unit == "serving" }?.copy(quantity = i.amount)

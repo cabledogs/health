@@ -14,7 +14,7 @@ class LocalAi(http: OkHttpClient, base: String, private val seconds: Long = 30) 
     private val url = base.trimEnd('/').removeSuffix("/v1") + "/v1/chat/completions"
 
     /** The answer as JSON in the shape of [schema]. */
-    fun ask(prompt: String, photos: List<Attachment>, schema: JsonObject): JsonObject {
+    fun ask(prompt: String, photos: List<Attachment>, schema: JsonObject, seconds: Long = this.seconds): JsonObject {
         val body = buildJsonObject {
             put("temperature", 0); put("max_tokens", 1500)
             putJsonArray("messages") { addJsonObject {

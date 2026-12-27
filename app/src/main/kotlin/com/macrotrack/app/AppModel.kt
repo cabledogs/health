@@ -33,8 +33,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-/** Exercise and weight are opened from Today, so the bar has room for a big add button. */
-enum class Tab(val label: String, val inBar: Boolean = true) { TODAY("Today"), QUICK("Quick add"), EAT_OUT("Eat out"), GOALS("Goals"), EXERCISE("Exercise", false), WEIGHT("Weight", false) }
+/** The ones left out are opened from Today, so the bar has room for a big add button. */
+enum class Tab(val label: String, val inBar: Boolean = true) { TODAY("Today"), QUICK("Quick add"), EAT_OUT("Eat out"), GOALS("Goals"), EXERCISE("Exercise", false), WEIGHT("Weight", false), PLAN("Meal planner", false), FASTING("Fasting", false) }
 
 /** A fast food meal being put together. [open] is what hasn't been answered yet. */
 data class ComboState(
@@ -154,6 +154,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 DayState(diary.foods(shown), diary.exercises(shown, shown), diary.exercises(monday, monday.plusDays(6)).sumOf { it.minutes }) to diary.firstWeight()
             }
             if (shown == day) { state = s; startWeight = w }
+            fasts = withContext(Dispatchers.IO) { diary.fasts() }
             weights = withContext(Dispatchers.IO) { diary.weights() }
             days = withContext(Dispatchers.IO) { diary.days(LocalDate.now().minusDays(60)) }
             measured = profile?.let { Measured.from(days, it, LocalDate.now().toEpochDay(), eatBack) }
@@ -216,7 +217,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     val named = foods.map { it.copy(name = it.name.trim().ifBlank { "Food" }) }
                     val ids = withContext(Dispatchers.IO) { named.map { diary.saveFood(one.day, it, meal = one.meal) } }
                     brandChoices.clear()
-                    added = Added(one.day, named, ids, one.text)
+                    added = Added(one.day, named, ids, one.text); ate(one.day, named)
                     refresh()
                     named.zip(ids).filter { it.first.brandSearch != null }.take(4).forEach { (f, id) -> offerBrands(one.day, f, id) }
                 }
@@ -289,7 +290,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val on = day; val at = mealNow
         viewModelScope.launch {
             val ids = withContext(Dispatchers.IO) { q.foods.map { diary.saveFood(on, it, meal = at) } }
-            forgetAdded(); added = Added(on, q.foods, ids)
+            forgetAdded(); added = Added(on, q.foods, ids); ate(on, q.foods)
             refresh()
         }
     }
@@ -490,6 +491,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val foods = drafts.map { it.copy(name = it.name.trim().ifBlank { "Food" }) }
         val on = day; val at = if (id == null) mealNow else meal
         forgetAdded(); overlay = null; tab = Tab.TODAY; meal = null
+        if (id == null) ate(on, foods)
         viewModelScope.launch { withContext(Dispatchers.IO) { foods.forEach { diary.saveFood(on, it, id, at) } }; refresh() }
     }
 
@@ -511,6 +513,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         useProfile(p)
         change { if (weighed) diary.saveWeight(LocalDate.now(), p.weightKg) }
     }
+
+    fun planFor(p: Profile) = runCatching { GoalCalculator.plan(p, prefs.measured) }.getOrNull()
+    fun changeDiet(d: Diet) { profile?.let { useProfile(it.copy(diet = d)) } }
 
     private fun useProfile(p: Profile) { profile = p; prefs.profile = p; plan = GoalCalculator.plan(p, prefs.measured) }
 
@@ -617,7 +622,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         combo = combo?.copy(loading = true)
         comboJob?.cancel()
         comboJob = viewModelScope.launch {
-            val found = LocalFoods.matching(menuParts(place, listOf(dish)), dish)
+            val found = LocalFoods.forgiving(menuParts(place, listOf(dish)), dish)
             val now = combo ?: return@launch
             combo = now.copy(loading = false, options = found.ifEmpty { now.options }, menu = (now.menu + found).distinctBy { it.name.squashed() })
             if (found.isEmpty()) message = "Nothing called \"$dish\" is on that menu. Try one word."
@@ -641,13 +646,80 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         overlay = null; tab = Tab.TODAY; meal = null
         viewModelScope.launch {
             val ids = withContext(Dispatchers.IO) { c.foods.map { diary.saveFood(on, it, meal = at) } }
-            forgetAdded(); added = Added(on, c.foods, ids, name)
+            forgetAdded(); added = Added(on, c.foods, ids, name); ate(on, c.foods)
             refresh()
             if (c.order.rest.isNotBlank()) { meal = at; tell(c.order.rest); if (overlay == null) meal = null }
         }
     }
 
     fun dropCombo() { comboJob?.cancel(); val c = combo; combo = null; overlay = null; if (c != null && !c.forButton && prompt.isBlank()) prompt = c.said }
+
+    // ---- Meal planner ----
+
+    var planProtein by mutableStateOf("")
+    var planCuisine by mutableStateOf("")
+    var planHave by mutableStateOf(prefs.pantry)
+    var planMeal by mutableStateOf<Meal?>(null)
+    var ideas by mutableStateOf(emptyList<PlanIdea>()); private set
+    var keptIdeas by mutableStateOf(prefs.ideas); private set
+    /** Replaced in tests. */
+    internal var askPlan: (suspend (PlanRequest) -> List<PlanIdea>)? = null
+    val canPlan get() = hasServer || askPlan != null
+
+    /** What the meal should come to: its usual share of the day, but no more than is left today. Null without a goal. */
+    fun planBudget(m: Meal): Macros? {
+        val whole = target ?: return null
+        val share = whole * when (m) { Meal.BREAKFAST -> 0.25; Meal.LUNCH -> 0.3; Meal.DINNER -> 0.35; Meal.SNACKS -> 0.1 }
+        val left = remaining?.takeIf { day == LocalDate.now() && it.kcal in 150.0..share.kcal } ?: return share
+        return Macros(left.kcal, left.carbs.coerceIn(0.0, share.carbs), left.fat.coerceIn(0.0, share.fat), left.protein.coerceAtLeast(0.0))
+    }
+
+    /** With [more], the ideas already shown aren't suggested again. */
+    fun findIdeas(more: Boolean = false) {
+        if (planProtein.isBlank()) { message = "Say what protein you have first."; return }
+        prefs.pantry = planHave
+        val meal = planMeal ?: mealNow
+        val r = PlanRequest(planProtein.trim(), planCuisine.trim(), planHave.trim(), meal.label, planBudget(meal) ?: Macros(), if (more) ideas.map { it.name } else emptyList(), profile?.diet ?: Diet.BALANCED)
+        run("Thinking up meals. This can take a minute") {
+            try {
+                val found = askPlan?.invoke(r) ?: withContext(Dispatchers.IO) { server.plan(r) }
+                if (found.isEmpty()) message = "No usable ideas came back. Try again, or name the ingredients more simply."
+                else ideas = if (more) found + ideas else found
+            } catch (e: ServerDownException) { message = "Your server didn't answer. Try again shortly." }
+        }
+    }
+
+    /** Opens the dish for checking before it's logged. */
+    fun cookIdea(i: PlanIdea) { meal = planMeal ?: mealNow; review(i.foods, "") }
+    fun keepIdea(i: PlanIdea) { keptIdeas = if (keptIdeas.any { it.name == i.name }) keptIdeas.filter { it.name != i.name } else listOf(i) + keptIdeas; prefs.ideas = keptIdeas }
+
+    // ---- Fasting ----
+
+    /** Newest first. */
+    var fasts by mutableStateOf(emptyList<FastEntry>()); private set
+    var fastHours by mutableStateOf(prefs.fastHours); private set
+    val fast get() = fasts.firstOrNull { it.end == null }
+    /** Set when food is logged during a fast, so the user can say whether that ended it. */
+    var brokeFast by mutableStateOf(false); private set
+    internal var now: () -> Long = System::currentTimeMillis
+
+    private fun ate(on: LocalDate, foods: List<Food>) { if (fast != null && on == LocalDate.now() && foods.sumOf { it.total.kcal } >= 10) brokeFast = true }
+    fun keepFasting() { brokeFast = false }
+
+    fun changeFastHours(h: Int) { fastHours = h; prefs.fastHours = h; fast?.let { f -> change { diary.saveFast(f.copy(goalHours = h)) } } }
+    fun startFast() { if (fast == null) { brokeFast = false; val f = FastEntry(0, now(), null, fastHours); change { diary.saveFast(f) } } }
+    fun endFast() { val f = fast ?: return; brokeFast = false; val end = now(); change { diary.saveFast(f.copy(end = maxOf(end, f.start))) } }
+    fun deleteFast(f: FastEntry) { brokeFast = false; change { diary.delete("fast", f.id) } }
+
+    /** Moves the start, or the end when [end] is set, to the last time the clock showed [t]. */
+    fun moveFast(f: FastEntry, t: LocalTime, end: Boolean) {
+        val zone = java.time.ZoneId.systemDefault()
+        fun last(before: Long) = java.time.Instant.ofEpochMilli(before).atZone(zone).let { b -> b.with(t).let { if (it.isAfter(b)) it.minusDays(1) else it } }.toInstant().toEpochMilli()
+        val moved = if (end) f.copy(end = last(minOf(now(), f.start + 48 * 3_600_000L))) else f.copy(start = last(f.end ?: now()))
+        val overlaps = fasts.any { o -> o.id != f.id && moved.start < (o.end ?: Long.MAX_VALUE) && (moved.end ?: Long.MAX_VALUE) > o.start }
+        if (moved.end != null && moved.end <= moved.start || overlaps) { message = "That time doesn't fit with the rest of your fasts."; return }
+        change { diary.saveFast(moved) }
+    }
 
     // ---- Restaurants ----
 
@@ -671,7 +743,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun findDishes(name: String, dish: String) = run("Checking the menu") {
         val online = viaServer { dishes(name, dish) }
         val menu = online?.ifEmpty { null } ?: withContext(Dispatchers.Default) { LocalFoods.restaurant(name) }
-        show(name.trim(), withContext(Dispatchers.Default) { if (online.isNullOrEmpty()) LocalFoods.matching(menu, dish) else menu }, dish.trim())
+        show(name.trim(), withContext(Dispatchers.Default) { if (online.isNullOrEmpty()) LocalFoods.forgiving(menu, dish) else menu }, dish.trim())
     }
 
     private fun show(name: String, menu: List<Food>, dish: String) {

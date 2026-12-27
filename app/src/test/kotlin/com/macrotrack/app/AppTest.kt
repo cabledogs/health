@@ -55,6 +55,14 @@ class AppTest {
         waitFor("Started at 200 lb")
         shot("2-goals")
 
+        val balanced = m.target!!
+        rule.onNodeWithText("Change").performScrollTo().performClick(); rule.onNodeWithText("Vegan").assertExists(); rule.onNodeWithText("Keto").performScrollTo(); shot("2c-diets")
+        rule.onNodeWithText("Keto").performClick(); rule.waitForIdle()
+        assertTrue(m.target!!.carbs <= 50); assertEquals(balanced.kcal, m.target!!.kcal, 0.01); assertEquals(Diet.KETO, Prefs(RuntimeEnvironment.getApplication()).profile!!.diet); rule.onNodeWithText("Vegan").assertDoesNotExist()
+        shot("2d-keto")
+        rule.onNodeWithText("Update my goal").performScrollTo().performClick(); rule.waitForIdle(); assertEquals(Diet.KETO, m.profile!!.diet)
+        rule.runOnIdle { m.changeDiet(Diet.BALANCED) }; rule.waitForIdle(); assertEquals(balanced, m.target)
+
         rule.onNodeWithText("Purple").performScrollTo().performClick()
         rule.onNodeWithText("Dark").performScrollTo().performClick()
         shot("2b-colors")
@@ -90,6 +98,10 @@ class AppTest {
         waitFor("Logged")
         assertEquals(Exercise.WALK.burned(30.0, 200 * 0.45359237), m.state.burned, 0.01)
         shot("5-exercise")
+        rule.onNodeWithContentDescription("Choose exercise").performScrollTo().performClick(); rule.onNodeWithText("Incline walking").performScrollTo().performClick()
+        rule.onNodeWithText("Incline").performScrollTo().performTextReplacement("12"); shot("5b-incline")
+        rule.onAllNodesWithText("Log exercise")[1].performScrollTo().performClick(); waitFor("Incline walking, 12% at 3 mph")
+        assertEquals(Exercise.WALK.burned(30.0, 200 * 0.45359237) + Exercise.INCLINE_WALK.burned(30.0, 200 * 0.45359237, 3.0, 12.0), m.state.burned, 0.01)
         val before = m.target!!.kcal
         m.changeEatBack(true)
         assertEquals(before + m.state.burned, m.target!!.kcal, 0.01)
@@ -112,6 +124,7 @@ class AppTest {
         waitFor("Cheese Coney")
         assertTrue(m.restaurant!!.results.all { "coney" in it.food.name.lowercase() })
         shot("6c-dish")
+        rule.runOnIdle { m.findDishes("McDonalds", "bigmac") }; waitFor("Big Mac"); assertEquals("Big Mac", m.restaurant!!.results.first().food.name)
         rule.runOnIdle { m.tab = Tab.TODAY; m.lookUp("two eggs and a slice of toast") }
         waitFor("Check and add")
         assertEquals(2, m.drafts.size)
@@ -324,6 +337,64 @@ class AppTest {
         assertEquals(m.weights.last().kg, m.profile!!.weightKg, 0.001)
         // Changing an age isn't a weigh-in.
         val n = m.weights.size; rule.runOnIdle { m.saveProfile(m.profile!!.copy(age = 41)) }; until { m.profile!!.age == 41 }; assertEquals(n, m.weights.size)
+    }
+
+    @Test fun mealPlanner() {
+        val app = RuntimeEnvironment.getApplication() as Application
+        val m = AppModel(app)
+        rule.setContent { MacroTheme(m.accent, m.brightness) { App(m) } }
+        fun until(ok: () -> Boolean) = rule.waitUntil(5000) { rule.waitForIdle(); ok() }
+        fun tap(text: String) = rule.onNodeWithText(text).performScrollTo().performClick()
+        tap("Meal planner"); rule.onNodeWithText("Open Goals").assertExists(); rule.runOnIdle { m.go(Tab.TODAY) }
+        val asked = mutableListOf<PlanRequest>()
+        fun f(n: String, s: String, k: Double, p: Double) = Food(n, s, Macros(k, 20.0, 8.0, p), source = "USDA")
+        m.askPlan = { r -> asked += r; listOf(PlanIdea(if (r.seen.isEmpty()) "Chicken burrito bowl" else "Chicken tacos", listOf(f("Chicken breast", "5 oz", 228.0, 42.0), f("Rice, white, cooked", "1 cup", 210.0, 4.0)), listOf("Season and cook the chicken.", "Serve it over the rice."), listOf("salsa"))) }
+        rule.runOnIdle { m.saveProfile(Profile(Sex.MALE, 40, 178.0, 90.0, 82.0, com.macrotrack.core.Activity.LIGHT, 0.45)) }; until { m.target != null }
+        tap("Meal planner"); tap("Chicken"); tap("Mexican"); tap("Dinner")
+        rule.onNodeWithText("Ingredients").performScrollTo().performTextInput("rice, black beans")
+        shot("22-planner")
+        tap("Get meal ideas"); waitFor("Chicken burrito bowl")
+        asked.single().let { assertEquals(listOf("Chicken", "Mexican", "rice, black beans", "Dinner"), listOf(it.protein, it.cuisine, it.have, it.meal)); assertEquals(m.target!!.kcal * 0.35, it.budget.kcal, 0.1) }
+        tap("Show recipe"); rule.onNodeWithText("Cook poultry to 165°F inside.").performScrollTo().assertExists()
+        shot("23-ideas")
+        rule.onNodeWithContentDescription("Save Chicken burrito bowl").performScrollTo().performClick()
+        tap("More ideas"); waitFor("Chicken tacos"); assertEquals(listOf("Chicken burrito bowl"), asked[1].seen)
+        rule.onAllNodesWithText("Log it")[1].performScrollTo().performClick(); waitFor("Check and add"); tap("Add to diary")
+        until { m.state.foods.size == 2 }; assertEquals(438.0, m.state.eaten.kcal, 0.01); assertTrue(m.state.foods.all { it.meal == Meal.DINNER })
+        AppModel(app).let { assertEquals("Chicken burrito bowl", it.keptIdeas.single().name); assertEquals("rice, black beans", it.planHave) }
+    }
+
+    @Test fun fasting() {
+        val app = RuntimeEnvironment.getApplication() as Application
+        val zone = java.time.ZoneId.systemDefault(); val hour = 3_600_000L
+        val m = AppModel(app)
+        var now = java.time.LocalDate.now().atTime(20, 0).atZone(zone).toInstant().toEpochMilli(); m.now = { now }
+        rule.setContent { MacroTheme(m.accent, m.brightness) { App(m) } }
+        fun until(ok: () -> Boolean) = rule.waitUntil(5000) { rule.waitForIdle(); ok() }
+        fun tap(text: String) = rule.onNodeWithText(text).performScrollTo().performClick()
+        tap("Fasting"); tap("18:6"); assertEquals(18, m.fastHours); tap("16:8")
+        shot("24-fasting-off")
+        tap("Start fasting"); until { m.fast != null }
+        // Forgot to start it: the time is moved back, and a clock time later than now means yesterday.
+        rule.runOnIdle { m.moveFast(m.fast!!, java.time.LocalTime.of(19, 30), false) }; until { m.fast!!.start == now - hour / 2 }
+        rule.runOnIdle { m.moveFast(m.fast!!, java.time.LocalTime.of(21, 0), false) }; until { m.fast!!.start == now - 23 * hour }
+        rule.runOnIdle { m.moveFast(m.fast!!, java.time.LocalTime.of(19, 0), false) }; until { m.fast!!.start == now - hour }
+        now += 10 * hour; rule.runOnIdle { m.refresh() }; rule.runOnIdle { m.go(Tab.QUICK) }; rule.waitForIdle(); rule.runOnIdle { m.go(Tab.FASTING) }
+        rule.waitForIdle(); rule.onNodeWithText("11 h 0 min").assertExists(); rule.onNodeWithText("5 h 0 min to go").assertExists()
+        rule.onNodeWithText("Change").performScrollTo().performClick(); rule.onNodeWithText("When did it start?").assertExists(); shot("25-fasting-time"); rule.onNodeWithText("Cancel").performClick()
+        shot("25-fasting")
+        // Black coffee doesn't end it, and food asks.
+        rule.runOnIdle { m.quickAdd(QuickItem("Coffee", listOf(Food("Coffee", "1 cup", Macros(2.0), source = "x")))) }; until { m.added != null }; assertEquals(false, m.brokeFast)
+        rule.runOnIdle { m.go(Tab.TODAY); m.quickAdd(QuickItem("Egg", listOf(Food("Egg", "1 egg", Macros(78.0), source = "x")))) }
+        waitFor("Did that end your fast?"); shot("26-broke-fast")
+        tap("End my fast"); until { m.fast == null && m.fasts.size == 1 }; assertEquals(11.0, m.fasts[0].hours(now), 0.01)
+        rule.runOnIdle { m.go(Tab.FASTING) }; rule.onNodeWithText("Eating until", substring = true).assertExists()
+        shot("27-fasts")
+        // Fasts can't overlap, and they survive a restart.
+        rule.runOnIdle { now += 9 * hour; m.startFast() }; until { m.fast != null }; val start = m.fast!!.start
+        rule.runOnIdle { m.moveFast(m.fast!!, java.time.LocalTime.of(5, 0), false) }; rule.waitForIdle(); assertEquals(start, m.fast!!.start)
+        AppModel(app).let { again -> until { again.fasts.size == 2 && again.fast != null } }
+        rule.runOnIdle { m.deleteFast(m.fast!!) }; until { m.fast == null }
     }
 
     @Test fun goalFollowsTheLog() {

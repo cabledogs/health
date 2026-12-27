@@ -21,7 +21,7 @@ import javax.net.ssl.SSLException
 @Serializable data class LabelRequest(val jpegBase64: String)
 @Serializable data class RestaurantRequest(val name: String, val budget: Macros, val web: Boolean = false, val find: String? = null)
 @Serializable data class WebsiteRequest(val name: String, val link: String)
-@Serializable data class ServerReply(val foods: List<Food> = emptyList(), val error: String? = null, val token: String? = null, val name: String? = null)
+@Serializable data class ServerReply(val foods: List<Food> = emptyList(), val error: String? = null, val token: String? = null, val name: String? = null, val ideas: List<PlanIdea> = emptyList())
 
 /** The home server couldn't be reached at all, so the phone's own data should be used. */
 class ServerDownException(cause: Throwable? = null) : Exception("Your server didn't answer.", cause)
@@ -35,6 +35,7 @@ class ServerClient(http: OkHttpClient, private val address: () -> String, privat
     /** [photos] are JPEGs in base64 that the words can point at, as in "this wrap". */
     fun describeMeal(text: String, photos: List<String> = emptyList()) = call("v1/meal", json.encodeToString(MealRequest.serializer(), MealRequest(text, photos)), quickHttp).foods
     fun product(name: String) = call("v1/product", json.encodeToString(ProductRequest.serializer(), ProductRequest(name))).foods
+    fun plan(r: PlanRequest) = call("v1/plan", json.encodeToString(PlanRequest.serializer(), r)).ideas
     fun recipe(text: String) = call("v1/recipe", json.encodeToString(RecipeRequest.serializer(), RecipeRequest(text))).foods
     /** Falls back to the phone sooner than slow requests, since it can read labels itself. */
     fun readPhoto(jpegBase64: String) = call("v1/label", json.encodeToString(LabelRequest.serializer(), LabelRequest(jpegBase64)), quickHttp).foods

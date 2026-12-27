@@ -17,8 +17,8 @@ android {
         applicationId = "com.macrotrack.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 13
-        versionName = "1.12"
+        versionCode = 14
+        versionName = "1.13"
         // Every current phone; leaves out emulator-only builds of the camera libraries.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }

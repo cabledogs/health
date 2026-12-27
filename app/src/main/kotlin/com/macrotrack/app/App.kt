@@ -75,6 +75,8 @@ fun App(m: AppModel) {
                 m.tab == Tab.TODAY -> TodayScreen(m)
                 m.tab == Tab.QUICK -> QuickScreen(m)
                 m.tab == Tab.WEIGHT -> WeightScreen(m)
+                m.tab == Tab.PLAN -> PlanScreen(m)
+                m.tab == Tab.FASTING -> FastingScreen(m)
                 m.tab == Tab.EAT_OUT -> EatOutScreen(m)
                 m.tab == Tab.EXERCISE -> ExerciseScreen(m)
                 else -> GoalsScreen(m)

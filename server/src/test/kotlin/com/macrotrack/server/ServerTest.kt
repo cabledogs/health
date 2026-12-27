@@ -127,6 +127,22 @@ class ServerTest {
     }
     private fun GeminiClient.checkLocalWith(home: MockWebServer): Boolean { home.shutdown(); return checkLocal()!!.first }
 
+    @Test fun mealIdeas() {
+        val answer = """{"ideas":[{"name":"Chicken bowl","ingredients":[{"food":"chicken breast","amount":5,"unit":"oz"},{"food":"white rice","amount":1,"unit":"cup"}],"steps":["Cook."]}]}"""
+        fun gemini(text: String) = google.enqueue(MockResponse().setBody(buildJsonObject { putJsonArray("candidates") { addJsonObject { put("finishReason", "STOP"); putJsonObject("content") { putJsonArray("parts") { addJsonObject { put("text", text) } } } } } }.toString()))
+        gemini(answer)
+        client(login().token).plan(PlanRequest("chicken", "southern", "rice")).single().let { assertEquals("Chicken bowl", it.name); assertEquals(2, it.foods.size); assertTrue(it.total.kcal in 350.0..550.0) }
+        assertTrue("southern" in google.takeRequest().body.readUtf8())
+        // An AI at home goes first, and Gemini steps in when its ideas are unusable.
+        val home = MockWebServer().apply { start() }
+        val g = GeminiClient(OkHttpClient(), "g-test", base = google.url("/").toString().trimEnd('/'), local = LocalAi(OkHttpClient(), home.url("/v1/").toString()))
+        fun local(text: String) = home.enqueue(MockResponse().setBody(buildJsonObject { putJsonArray("choices") { addJsonObject { putJsonObject("message") { put("content", text) } } } }.toString()))
+        val before = google.requestCount
+        local(answer); assertEquals(1, g.plan(PlanRequest("chicken")).size); assertEquals(before, google.requestCount)
+        local("""{"ideas":[]}"""); gemini(answer); assertEquals(1, g.plan(PlanRequest("chicken")).size); assertEquals(before + 1, google.requestCount)
+        home.shutdown()
+    }
+
     @Test fun savedMenusNeedNoGemini() {
         val c = client(login().token)
         repeat(6) { assertTrue(c.restaurant("Chipotle", Macros(), web = false).size > 40) }
@@ -198,7 +214,7 @@ class ServerTest {
     /** The web as the daily check sees it. A path that isn't here answers 403. */
     private val pages = HashMap<String, Any>()
     private fun serve() { web.dispatcher = object : Dispatcher() {
-        override fun dispatch(request: RecordedRequest) = when (val p = pages[request.requestUrl!!.encodedPath]) {
+        override fun dispatch(request: RecordedRequest) = when (val p = request.requestUrl!!.let { u -> pages["${u.encodedPath}?${u.queryParameter("q")}"] ?: pages[u.encodedPath] }) {
             is String -> MockResponse().setBody(p); is ByteArray -> MockResponse().setHeader("Content-Type", "image/jpeg").setBody(okio.Buffer().write(p)); else -> MockResponse().setResponseCode(403)
         }
     } }
@@ -317,6 +333,13 @@ class ServerTest {
         pages["/api/v1/search"] = """{"results":[]}"""
         assertEquals(0, menus.restaurant("Chilis", Macros(), "sushi").size)
         assertTrue(menus.restaurant("Skyline", Macros(), "3 way").size > 3)
+        // A misspelled dish is looked up live under its real name, or by how it starts when no saved menu has it.
+        fun searched() = generateSequence { web.takeRequest(100, java.util.concurrent.TimeUnit.MILLISECONDS) }.map { it.requestUrl!!.queryParameter("q") }.toList()
+        fun live(q: String, vararg names: String) { pages["/api/v1/search?$q"] = """{"results":[${names.joinToString { """{"name":"$it","calories":480,"protein":62,"carbs":22,"fat":17}""" }}]}""" }
+        live("fajitas", "Shrimp Fajitas"); live("que", "Quesadilla Explosion Salad", "Queso Dip")
+        day = day.plusDays(1); searched(); assertEquals("Shrimp Fajitas", menus.restaurant("Chilis", Macros(), "fajitaz").single().name); assertEquals(listOf<String?>("fajitaz", "fajitas"), searched())
+        assertEquals("Quesadilla Explosion Salad", menus.restaurant("Chilis", Macros(), "quesadila").single().name); assertEquals(listOf<String?>("quesadila", "que"), searched())
+        assertTrue(menus.restaurant("Skyline", Macros(), "3way").first().name.lowercase().startsWith("3-way")); assertTrue(menus.restaurant("McDonalds", Macros(), "bigmac").any { it.name == "Big Mac" })
         assertTrue(menus.restaurant("El Nopal", Macros(), "").isNotEmpty())
     }
 }

@@ -288,11 +288,16 @@ fun ExerciseScreen(m: AppModel) {
     var custom by rememberSaveable { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
     val kg = m.profile?.weightKg
-    val estimate = kg?.let { type.burned(minutes.toDoubleOrNull() ?: 0.0, it) } ?: 0.0
+    var speed by rememberSaveable { mutableStateOf("") }
+    var incline by rememberSaveable { mutableStateOf("") }
+    val perMile = if (m.metric) 1.609344 else 1.0
+    fun choose(e: Exercise, mph: Double? = null, slope: Double? = null) { type = e; custom = null; speed = ((mph ?: e.usualMph) * perMile).show(); incline = (slope ?: e.usualIncline).show() }
+    val mph = (speed.toDoubleOrNull() ?: 0.0) / perMile; val slope = incline.toDoubleOrNull() ?: 0.0
+    val estimate = kg?.let { val min = minutes.toDoubleOrNull() ?: 0.0; if (type.hilly) type.burned(min, it, mph, slope) else type.burned(min, it) } ?: 0.0
     val speak = rememberSpeech("What exercise did you do?", { m.message = it }) { said ->
         val p = ExerciseParser.parse(said)
         if (p == null) m.message = "I didn't catch an exercise in \"$said\". Pick one below."
-        else { type = p.exercise; custom = null; minutes = p.minutes?.show().orEmpty(); if (p.minutes == null) m.message = "How many minutes of ${p.exercise.label.lowercase()}?" }
+        else { choose(p.exercise, p.mph, p.incline); minutes = p.minutes?.show().orEmpty(); if (p.minutes == null) m.message = "How many minutes of ${p.exercise.label.lowercase()}?" }
     }
 
     Page("Exercise") {
@@ -309,17 +314,24 @@ fun ExerciseScreen(m: AppModel) {
                     Text(type.label, Modifier.weight(1f)); Icon(Icons.Default.ArrowDropDown, "Choose exercise")
                 }
                 DropdownMenu(menu, { menu = false }) {
-                    Exercise.entries.forEach { e -> DropdownMenuItem({ Text(e.label) }, { type = e; custom = null; menu = false }) }
+                    Exercise.entries.forEach { e -> DropdownMenuItem({ Text(e.label) }, { choose(e); menu = false }) }
                 }
             }
             NumberField("Minutes", minutes, { minutes = it; custom = null }, Modifier.weight(1f))
+        }
+        if (type.hilly) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NumberField("Speed", speed, { speed = it; custom = null }, Modifier.weight(1f), if (m.metric) "km/h" else "mph")
+                NumberField("Incline", incline, { incline = it; custom = null }, Modifier.weight(1f), "%")
+            }
+            Muted("Holding the treadmill's rails burns less than this shows.")
         }
         NumberField("Calories burned", custom ?: if (kg == null) "" else "${estimate.roundToInt()}", { custom = it }, Modifier.fillMaxWidth())
         Muted(if (kg == null) "Add your weight under Goals to get an estimate, or enter calories from your watch or machine."
             else "Estimated from your weight, on top of what your body burns at rest. Change it if your watch gives a better number.")
         val kcal = custom?.toDoubleOrNull() ?: estimate
         val mins = minutes.toDoubleOrNull() ?: 0.0
-        Button({ m.addExercise(type.label, mins, kcal); custom = null }, Modifier.fillMaxWidth(), enabled = mins > 0 && mins <= 1440 && kcal > 0) { Text("Log exercise") }
+        Button({ m.addExercise(if (type.hilly) "${type.label}, ${slope.show()}% at ${speed.ifBlank { "0" }} ${if (m.metric) "km/h" else "mph"}" else type.label, mins, kcal); custom = null }, Modifier.fillMaxWidth(), enabled = mins > 0 && mins <= 1440 && kcal > 0 && (!type.hilly || custom != null || mph in 0.5..15.0 && slope in 0.0..40.0)) { Text("Log exercise") }
 
         if (m.state.exercises.isNotEmpty()) Heading("Logged")
         m.state.exercises.forEach { e ->
@@ -368,9 +380,12 @@ fun GoalsScreen(m: AppModel) = Page("Goals") {
         var goal by remember { mutableStateOf(w(old?.goalWeightKg)) }
         var activity by remember { mutableStateOf(old?.activity ?: Activity.LIGHT) }
         var pace by remember { mutableStateOf(old?.paceKgPerWeek ?: (1 * LB)) }
+        var diet by remember { mutableStateOf(Diet.BALANCED) }
         val unit = if (m.metric) "kg" else "lb"
 
         m.plan?.let { p -> PlanSummary(m, p, old!!) }
+
+        DietPicker(m, old?.diet ?: diet) { diet = it; m.changeDiet(it) }
 
         Heading(if (old == null) "About you" else "Update your details")
         Choices(listOf(false, true), m.metric, { if (it) "cm and kg" else "ft and lb" }, m::changeMetric)
@@ -398,7 +413,7 @@ fun GoalsScreen(m: AppModel) = Page("Goals") {
         }
         Button({
             val height = if (m.metric) cm.toDoubleOrNull() ?: 0.0 else ((feet.toIntOrNull() ?: 0) * 12 + (inch.toDoubleOrNull() ?: 0.0)) * 2.54
-            m.saveProfile(Profile(sex ?: Sex.UNSPECIFIED, age.toIntOrNull() ?: 0, height, kg(weight), kg(goal), activity, pace))
+            m.saveProfile(Profile(sex ?: Sex.UNSPECIFIED, age.toIntOrNull() ?: 0, height, kg(weight), kg(goal), activity, pace, old?.diet ?: diet))
         }, Modifier.fillMaxWidth(), enabled = listOf(age, weight, goal).all { it.isNotBlank() } && (if (m.metric) cm else feet).isNotBlank()) {
             Text(if (old == null) "Build my goal" else "Update my goal")
         }
@@ -408,6 +423,26 @@ fun GoalsScreen(m: AppModel) = Page("Goals") {
     Colors(m)
     HorizontalDivider()
     HomeServer(m)
+}
+
+/** Shows the diet in use, and the whole list when it's tapped. */
+@Composable
+private fun DietPicker(m: AppModel, chosen: Diet, onPick: (Diet) -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Heading("Diet")
+    Column {
+        (if (open) Diet.entries else listOf(chosen)).forEach { d ->
+            Row(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Choose" else "Show all diets") { if (open) onPick(d); open = !open }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (open) { RadioButton(d == chosen, null); Spacer(Modifier.width(12.dp)) }
+                Column(Modifier.weight(1f)) {
+                    Text(d.label, fontWeight = FontWeight.Medium); Muted(d.about)
+                    if (open) m.profile?.let { m.planFor(it.copy(diet = d)) }?.target?.let { Text("${it.carbs.roundToInt()} g carbs, ${it.fat.roundToInt()} g fat, ${it.protein.roundToInt()} g protein", style = MaterialTheme.typography.bodySmall) }
+                }
+                if (!open) Text("Change", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+    if (open) Muted("The calories stay the same for every diet. What changes is where they come from, and what the meal planner suggests.")
 }
 
 @Composable

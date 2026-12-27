@@ -32,6 +32,11 @@ class CoreTest {
         assertEquals(ParsedExercise(Exercise.CYCLE, 75.0), p("biked 1 hour 15 minutes"))
         assertEquals(ParsedExercise(Exercise.SWIM, 30.0), p("half an hour swimming"))
         assertNull(p("ate a sandwich"))
+        assertEquals(ParsedExercise(Exercise.INCLINE_WALK, 45.0, 3.5, 10.0), p("walked 45 minutes at 3.5 mph on a 10% incline"))
+        assertEquals(ParsedExercise(Exercise.INCLINE_WALK, 30.0, 3.0, 12.0), p("I did the 12-3-30")); assertEquals(ParsedExercise(Exercise.INCLINE_WALK, 20.0), p("walked uphill for twenty minutes"))
+        assertEquals(ParsedExercise(Exercise.INCLINE_RUN, 20.0, null, 4.0), p("ran on an incline of 4 for 20 minutes")); assertEquals(ParsedExercise(Exercise.INCLINE_WALK, 40.0), p("walked 2 miles uphill"))
+        // 3 mph at 12% is about 8.5 METs, over twice a flat walk.
+        assertEquals(290.0, Exercise.INCLINE_WALK.burned(30.0, 80.0, 3.0, 12.0), 5.0); assertTrue(Exercise.INCLINE_RUN.burned(30.0, 80.0, 6.0, 5.0) > Exercise.RUN.burned(30.0, 80.0))
         assertEquals(280.0, Exercise.HIIT.burned(30.0, 80.0), 0.01)
     }
 
@@ -187,6 +192,13 @@ class CoreTest {
         fun sure(s: String) = MealParser.parse(s).map { LocalFoods.sure(it) }
         assertTrue(sure("two eggs and a slice of toast").let { it.size == 2 && it.all { f -> f != null } })
         assertTrue(null in sure("a chobani yogurt")); assertTrue(null in sure("skyline coney"))
+        // Spelling and spacing are forgiven on menus, but numbers and other foods aren't.
+        fun near(place: String, typed: String) = LocalFoods.forgiving(LocalFoods.restaurant(place), typed).map { it.name.lowercase() }
+        for ((place, typed, want) in listOf(Triple("McDonald's", "bigmac", "big mac"), Triple("McDonald's", "big mack", "big mac"), Triple("McDonald's", "mc nuggets", "mcnuggets"), Triple("McDonald's", "macmuffin", "mcmuffin"),
+            Triple("Burger King", "wopper", "whopper"), Triple("Wendy's", "baconater", "baconator"), Triple("Wendy's", "frostee", "frosty"), Triple("Skyline", "3way", "way"), Triple("Skyline", "chese coney", "cheese coney"), Triple("Taco Bell", "crunch wrap", "crunchwrap")))
+            near(place, typed).let { assertTrue(it.isNotEmpty() && it.all { n -> want in n }, "$typed: $it") }
+        for ((place, typed) in listOf("McDonald's" to "sushi", "McDonald's" to "lasagna", "Skyline" to "9 way", "Wendy's" to "taco")) assertEquals(emptyList(), near(place, typed), typed)
+        assertEquals("big mac", LocalFoods.spelling(LocalFoods.restaurant("McDonald's"), "bigmac"))
         assertEquals(2, LocalFoods.matching(listOf("Cheese Coney", "Coneys, plain", "3-Way").map { Food(it, "1", Macros(), source = "t") }, "coney").size)
         assertTrue(LocalFoods.search("Olé Xtreme").isEmpty())
         assertTrue(LocalFoods.search("banana").first().name.startsWith("Banana"))

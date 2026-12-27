@@ -82,11 +82,16 @@ fun TodayScreen(m: AppModel) = Column(Modifier.fillMaxSize()) {
             Tile("Weight", lb?.let { weight(it.kg, m.metric) } ?: "Log it", when { lb == null -> "No weigh-ins yet"; lb.day == m.day -> dayName(lb.day); else -> "Last on ${lb.day.format(DateTimeFormatter.ofPattern("MMM d"))}" },
                 Icons.Default.MonitorWeight, Modifier.weight(1f)) { m.go(Tab.WEIGHT) }
         }
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val f = m.fast; val now = rememberNow(m, f != null)
+            Tile("Fasting", if (f == null) "Start" else span(f.hours(now)), if (f == null) "${m.fastHours}:${24 - m.fastHours} plan" else if (now >= f.goalAt) "Goal reached" else "Until ${clock(f.goalAt)}", Icons.Default.Timer, Modifier.weight(1f).fillMaxHeight()) { m.go(Tab.FASTING) }
+            Tile("Meal planner", "Get ideas", "From what you have", Icons.Default.SoupKitchen, Modifier.weight(1f).fillMaxHeight()) { m.go(Tab.PLAN) }
+        }
     }
 }
 
 @Composable
-private fun Panel(modifier: Modifier = Modifier, vertical: Int = 16, content: @Composable ColumnScope.() -> Unit) =
+internal fun Panel(modifier: Modifier = Modifier, vertical: Int = 16, content: @Composable ColumnScope.() -> Unit) =
     Card(modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainerLow)) { Column(Modifier.padding(16.dp, vertical.dp), Arrangement.spacedBy(if (vertical < 16) 4.dp else 12.dp), content = content) }
 
 @Composable
@@ -171,6 +176,10 @@ private fun JustAdded(m: AppModel) {
             Muted("Adding: ${a.text}", Modifier.weight(1f))
             TextButton({ m.stopAsking(a) }) { Text("Stop") }
         }
+    }
+    if (m.brokeFast && m.fast != null) Panel {
+        Text("You're fasting. Did that end your fast?", fontWeight = FontWeight.Medium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(m::endFast) { Text("End my fast") }; TextButton(m::keepFasting) { Text("Keep it going") } }
     }
     val a = m.added ?: return
     Panel {

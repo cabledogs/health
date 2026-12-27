@@ -1,6 +1,6 @@
 # MacroTrack
 
-Android app for calories, carbs, fat and protein, with exercise and weight tracking and an optional home server for AI.
+Android app for calories, carbs, fat and protein, with exercise, weight and fasting tracking, a meal planner and an optional home server for AI.
 
 - `app` Android app (Jetpack Compose, CameraX, ML Kit)
 - `core` goal maths, label and speech parsing, food lookups, server client; plain Kotlin

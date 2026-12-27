@@ -110,6 +110,17 @@ class GeminiClient(
         }
     }
 
+    /** Dinner ideas and the like. Writing three of them takes a home AI a while. */
+    fun plan(r: PlanRequest): List<PlanIdea> {
+        val prompt = MealPlan.prompt(r)
+        local?.let { l ->
+            val ideas = try { MealPlan.read(l.ask(prompt, emptyList(), planSchema, seconds = 120), r) } catch (e: LookupException) { println(e.message); emptyList() }
+            if (ideas.isNotEmpty()) { println("Your own AI came up with ${ideas.size} meals without Gemini"); return ideas }
+            println("Your own AI had no usable meal ideas, so Gemini is asked")
+        }
+        return MealPlan.read(ask(prompt, "LOW", quick = true, schema = planSchema), r)
+    }
+
     fun product(name: String): List<Food> = foods(ask(
         "Search the web for the nutrition label of the food below. If several varieties or sizes match, return up to 8 of them, the closest first. " +
             "Give values for one serving exactly as published, with the brand in the name and quantity 1. In note, say where the numbers come from. " +
@@ -224,7 +235,7 @@ class GeminiClient(
             .filter { it["thought"].str() != "true" }.joinToString("") { it["text"].str().orEmpty() }
         // Without a schema the JSON can arrive inside a code block or between sentences.
         val json = text.substring(text.indexOf('{').coerceAtLeast(0), (text.lastIndexOf('}') + 1).coerceAtLeast(text.indexOf('{').coerceAtLeast(0)))
-        return runCatching { Json.parseToJsonElement(json).jsonObject.also { require(it["foods"] is JsonArray || it["ingredients"] is JsonArray) } }
+        return runCatching { Json.parseToJsonElement(json).jsonObject.also { require(it["foods"] is JsonArray || it["ingredients"] is JsonArray || it["ideas"] is JsonArray) } }
             .getOrElse { throw LookupException("Gemini's answer couldn't be read. Try again.") }
     }
 
@@ -280,6 +291,18 @@ class GeminiClient(
             putJsonObject("servings") { put("type", "number") }
             putJsonObject("servings_stated") { put("type", "boolean") }
             list("ingredients", listOf("name"), macros)
+        }
+
+        private val planSchema = schema {
+            putJsonObject("ideas") { put("type", "array"); put("items", schema {
+                putJsonObject("name") { put("type", "string") }
+                putJsonObject("ingredients") { put("type", "array"); put("items", schema {
+                    putJsonObject("food") { put("type", "string") }
+                    putJsonObject("amount") { put("type", "number") }
+                    putJsonObject("unit") { put("type", "string"); putJsonArray("enum") { listOf("each", "oz", "cup", "tablespoon", "teaspoon", "slice", "g").forEach { add(it) } } }
+                }) }
+                putJsonObject("steps") { put("type", "array"); putJsonObject("items") { put("type", "string") } }
+            }) }
         }
 
         private fun schema(properties: JsonObjectBuilder.() -> Unit) = buildJsonObject {

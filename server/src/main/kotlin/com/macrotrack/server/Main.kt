@@ -49,11 +49,16 @@ class Server(private val gemini: GeminiClient, private val accounts: Accounts, p
             val token = x.requestHeaders.getFirst("Authorization").orEmpty().removePrefix("Bearer ")
             accounts.userFor(token) ?: return reply(x, 401, ServerReply(error = "Sign in to your server again under Goals."))
             var savedAs: String? = null
+            var ideas = emptyList<PlanIdea>()
             val work: () -> List<Food> = when (path) {
                 "/v1/logout" -> { accounts.logout(token); return reply(x, 200, ServerReply()) }
                 "/v1/product" -> json.decodeFromString(ProductRequest.serializer(), body).let { r -> { gemini.product(r.name.take(200)) } }
                 "/v1/meal" -> json.decodeFromString(MealRequest.serializer(), body).let { r -> { gemini.describeMeal(r.text.take(4000), r.photos.take(MAX_PHOTOS)) } }
                 "/v1/recipe" -> json.decodeFromString(RecipeRequest.serializer(), body).let { r -> { listOfNotNull(gemini.recipe(r.text.take(RecipeReader.MAX_TEXT))) } }
+                "/v1/plan" -> json.decodeFromString(PlanRequest.serializer(), body).let { r -> {
+                    ideas = gemini.plan(r.copy(protein = r.protein.take(200), cuisine = r.cuisine.take(60), have = r.have.take(1000), meal = r.meal.take(20), seen = r.seen.takeLast(12).map { it.take(80) }))
+                    emptyList()
+                } }
                 "/v1/label" -> json.decodeFromString(LabelRequest.serializer(), body).let { r -> { gemini.readPhoto(r.jpegBase64) } }
                 "/v1/restaurant" -> json.decodeFromString(RestaurantRequest.serializer(), body).let { r ->
                     // Saved menus need no AI, so they don't count toward the daily limit.
@@ -66,8 +71,8 @@ class Server(private val gemini: GeminiClient, private val accounts: Accounts, p
             if (!allow()) return reply(x, 429, ServerReply(error = "Your server reached its limit of $dailyLimit AI requests for today."))
             val started = System.nanoTime()
             val foods = work()
-            println("$path ok, ${foods.size} foods, ${(System.nanoTime() - started) / 1_000_000} ms")
-            reply(x, 200, ServerReply(foods, name = savedAs))
+            println("$path ok, ${if (ideas.isEmpty()) "${foods.size} foods" else "${ideas.size} ideas"}, ${(System.nanoTime() - started) / 1_000_000} ms")
+            reply(x, 200, ServerReply(foods, name = savedAs, ideas = ideas))
         } catch (e: SerializationException) {
             reply(x, 400, ServerReply(error = "The app and server versions don't match."))
         } catch (e: LookupException) {

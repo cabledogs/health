@@ -8,6 +8,8 @@ enum class Exercise(val label: String, val met: Double, internal val words: Rege
     JOG("Jogging", 7.0, Regex("""\bjog(ged|ging)?\b""")),
     HIKE("Hiking", 6.0, Regex("""\bhik(e|ed|ing)\b""")),
     WALK("Walking", 3.5, Regex("""\bwalk(ed|ing)?\b""")),
+    INCLINE_WALK("Incline walking", 6.5, Regex("""^(?=.*\b(?:inclined?|uphill|grade|slope|steep)\b).*\bwalk(?:ed|ing)?\b|\b12 3 30\b""")),
+    INCLINE_RUN("Incline running", 11.5, Regex("""^(?=.*\b(?:inclined?|uphill|grade|slope|steep)\b).*\b(?:run|ran|running|jog(?:ged|ging)?)\b""")),
     CYCLE("Cycling", 6.8, Regex("""\b(bik(e|ed|ing)|cycl(e|ed|ing)|spin(ning)?)\b""")),
     SWIM("Swimming", 5.8, Regex("""\b(swim|swam|swimming|laps)\b""")),
     WEIGHTS("Weight training", 3.5, Regex("""\b(weights?|lift(ed|ing)?|strength|gym)\b""")),
@@ -28,15 +30,36 @@ enum class Exercise(val label: String, val met: Double, internal val words: Rege
      * so counting it here would double it.
      */
     fun burned(minutes: Double, weightKg: Double) = (met - 1) * weightKg * minutes / 60
+
+    /** Whether the speed and the slope decide the burn. */
+    val hilly get() = this == INCLINE_WALK || this == INCLINE_RUN
+    val usualMph get() = if (this == INCLINE_RUN) 5.5 else 3.0
+    val usualIncline get() = if (this == INCLINE_RUN) 3.0 else 6.0
+
+    /** The same for a [hilly] exercise, by the American College of Sports Medicine's walking and running equations. [incline] is in percent. */
+    fun burned(minutes: Double, weightKg: Double, mph: Double, incline: Double): Double {
+        val speed = mph * 26.8224 // Meters a minute.
+        val oxygen = if (this == INCLINE_RUN) speed * (0.2 + 0.9 * incline / 100) else speed * (0.1 + 1.8 * incline / 100)
+        return oxygen / 3.5 * weightKg * minutes / 60
+    }
 }
 
-data class ParsedExercise(val exercise: Exercise, val minutes: Double?)
+data class ParsedExercise(val exercise: Exercise, val minutes: Double?, val mph: Double? = null, val incline: Double? = null)
 
 object ExerciseParser {
     /** Understands "ran for 30 minutes", "an hour and a half of yoga", "walked 2 miles". */
     fun parse(text: String): ParsedExercise? {
-        val t = Numbers.normalize(text)
-        val type = Exercise.entries.firstOrNull { it.words.containsMatchIn(t) } ?: return null
+        val t = Numbers.normalize(text.replace(Regex("""\b12-3-30\b"""), "12 3 30").replace("%", " percent"))
+        val type = Exercise.entries.sortedByDescending { it.hilly }.firstOrNull { it.words.containsMatchIn(t) } ?: return null
+        if (type.hilly) {
+            // A well-known treadmill workout: 12 percent, 3 mph, 30 minutes.
+            if (Regex("""\b12 3 30\b""").containsMatchIn(t)) return ParsedExercise(type, 30.0, 3.0, 12.0)
+            fun number(vararg patterns: String) = patterns.firstNotNullOfOrNull { Regex(it).find(t)?.groupValues?.get(1)?.toDoubleOrNull() }
+            val mph = number("""([\d.]+) ?(?:mph|miles? (?:an|per) hour)""") ?: number("""([\d.]+) ?(?:kph|km/h|kilomet(?:er|re)s? (?:an|per) hour)""")?.times(0.621371)
+            val slope = number("""([\d.]+) ?percent""", """([\d.]+) (?:incline|grade|slope)""", """(?:incline|grade|slope) (?:of |at |to |was )?([\d.]+)""")?.takeIf { it <= 40 }
+            val far = Regex("""([\d.]+)\s*miles?\b(?! (?:an|per) hour)""").find(t)?.groupValues?.get(1)?.toDoubleOrNull()
+            return ParsedExercise(type, minutes(t) ?: far?.let { it / (mph ?: type.usualMph) * 60 }, mph, slope)
+        }
         return ParsedExercise(type, minutes(t) ?: distanceMinutes(t, type))
     }
 

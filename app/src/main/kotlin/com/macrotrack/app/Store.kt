@@ -12,6 +12,7 @@ import androidx.core.content.edit
 import com.macrotrack.core.DayLog
 import com.macrotrack.core.Food
 import com.macrotrack.core.Macros
+import com.macrotrack.core.PlanIdea
 import com.macrotrack.core.Profile
 import com.macrotrack.core.QuickItem
 import kotlinx.serialization.builtins.ListSerializer
@@ -41,18 +42,35 @@ data class FoodEntry(val id: Long, val name: String, val serving: String, val qu
     val total get() = perServing * quantity
 }
 
+/** Times are in milliseconds since 1970. A fast that's still going has no [end]. */
+data class FastEntry(val id: Long, val start: Long, val end: Long?, val goalHours: Int) {
+    fun hours(now: Long) = ((end ?: now) - start).coerceAtLeast(0) / 3_600_000.0
+    val goalAt get() = start + goalHours * 3_600_000L
+}
+
 data class ExerciseEntry(val id: Long, val name: String, val minutes: Double, val kcal: Double)
 
-class Store(context: Context) : SQLiteOpenHelper(context, "macrotrack.db", null, 2) {
+class Store(context: Context) : SQLiteOpenHelper(context, "macrotrack.db", null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE food(id INTEGER PRIMARY KEY, day INTEGER NOT NULL, name TEXT NOT NULL, serving TEXT NOT NULL, quantity REAL NOT NULL, kcal REAL NOT NULL, carbs REAL NOT NULL, fat REAL NOT NULL, protein REAL NOT NULL, source TEXT NOT NULL, meal INTEGER)")
         db.execSQL("CREATE TABLE exercise(id INTEGER PRIMARY KEY, day INTEGER NOT NULL, name TEXT NOT NULL, minutes REAL NOT NULL, kcal REAL NOT NULL)")
         db.execSQL("CREATE TABLE weight(day INTEGER PRIMARY KEY, kg REAL NOT NULL)")
+        db.execSQL(FASTS)
         db.execSQL("CREATE INDEX food_day ON food(day)")
         db.execSQL("CREATE INDEX exercise_day ON exercise(day)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) { if (old < 2) db.execSQL("ALTER TABLE food ADD COLUMN meal INTEGER") }
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
+        if (old < 2) db.execSQL("ALTER TABLE food ADD COLUMN meal INTEGER")
+        if (old < 3) db.execSQL(FASTS)
+    }
+
+    /** Newest first. */
+    fun fasts() = query("SELECT id,start,stop,hours FROM fast ORDER BY start DESC LIMIT 60") { FastEntry(it.getLong(0), it.getLong(1), if (it.isNull(2)) null else it.getLong(2), it.getInt(3)) }
+    fun saveFast(f: FastEntry) {
+        val v = ContentValues().apply { put("start", f.start); put("stop", f.end); put("hours", f.goalHours) }
+        if (f.id == 0L) writableDatabase.insertOrThrow("fast", null, v) else writableDatabase.update("fast", v, "id=?", arrayOf("${f.id}"))
+    }
 
     /** An entry being changed keeps its meal when [meal] is null. */
     fun saveFood(day: LocalDate, f: Food, id: Long? = null, meal: Meal? = null): Long {
@@ -118,6 +136,8 @@ class Store(context: Context) : SQLiteOpenHelper(context, "macrotrack.db", null,
         readableDatabase.rawQuery(sql, args.map { "$it" }.toTypedArray()).use { c -> buildList { while (c.moveToNext()) add(map(c)) } }
 }
 
+private const val FASTS = "CREATE TABLE fast(id INTEGER PRIMARY KEY, start INTEGER NOT NULL, stop INTEGER, hours INTEGER NOT NULL)"
+
 class Prefs(context: Context) {
     private val json = Json { ignoreUnknownKeys = true }
     private val p = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -134,6 +154,12 @@ class Prefs(context: Context) {
     var combos: List<QuickItem>
         get() = p.getString("combos", null)?.let { runCatching { json.decodeFromString(ListSerializer(QuickItem.serializer()), it) }.getOrNull() }.orEmpty()
         set(v) = p.edit { putString("combos", json.encodeToString(ListSerializer(QuickItem.serializer()), v)) }
+    /** Meal ideas the user kept, and what they last said they have. */
+    var ideas: List<PlanIdea>
+        get() = p.getString("ideas", null)?.let { runCatching { json.decodeFromString(ListSerializer(PlanIdea.serializer()), it) }.getOrNull() }.orEmpty()
+        set(v) = p.edit { putString("ideas", json.encodeToString(ListSerializer(PlanIdea.serializer()), v)) }
+    var pantry get() = p.getString("pantry", null).orEmpty(); set(v) = p.edit { putString("pantry", v) }
+    var fastHours get() = p.getInt("fastHours", 16); set(v) = p.edit { putInt("fastHours", v) }
     var notQuick: Set<String> get() = p.getStringSet("notQuick", null).orEmpty().toSet(); set(v) = p.edit { putStringSet("notQuick", v) }
     /** Daily burn worked out from the diary, once the user chose to use it. Zero means the formula is used. */
     var measured get() = p.getFloat("measured", 0f).toDouble().takeIf { it > 0 }; set(v) = p.edit { putFloat("measured", v?.toFloat() ?: 0f) }

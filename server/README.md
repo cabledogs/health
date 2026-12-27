@@ -140,6 +140,7 @@ Optional. A small AI on your own graphics card can do most of the work, with Gem
 | Nutrition labels | reads them | the label's calories don't match its other numbers |
 | Meals you type or say | splits them into foods | a food isn't in any of the lists below, or something you said got lost |
 | Photos of food | names what it sees and how much | a food isn't in any of the lists below |
+| Meal ideas from the planner | thinks up the dishes; USDA has the numbers | it has no usable ideas |
 | Recipes, reading a restaurant's website, searching the web | can't | always |
 
 Small AIs remember nutrition badly, so yours never makes up the numbers. They come from USDA's list, Open Food Facts and restaurant menus. Only the foods without

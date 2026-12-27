@@ -174,6 +174,6 @@ object Combos {
         val key = squash(main)
         val all = mains(menu)
         all.filter { squash(it.name) == key }.ifEmpty { null }?.let { return it.take(1) }
-        return (LocalFoods.matching(all, main) + all.filter { key.length >= 4 && squash(it.name).startsWith(key) }).distinctBy { it.name.lowercase() }.sortedBy { it.name.length }
+        return (LocalFoods.forgiving(all, main) + all.filter { key.length >= 4 && squash(it.name).startsWith(key) }).distinctBy { it.name.lowercase() }.sortedBy { it.name.length }
     }
 }

@@ -94,6 +94,9 @@ object LocalFoods {
     /** Like [lookup], but only when every word is understood, so a brand or restaurant is left to a better source. */
     fun sure(item: SpokenItem): Food? = ranked(item.food, all = true).firstOrNull()?.let { food(it, item) }
 
+    /** The food called exactly [name] on USDA's list. */
+    fun exact(name: String, item: SpokenItem): Food? = data.first.firstOrNull { it.name == name }?.let { food(it, item) }
+
     /** Loads the food list ahead of the first search. */
     fun warmUp() { data }
 
@@ -101,6 +104,44 @@ object LocalFoods {
     fun matching(foods: List<Food>, text: String): List<Food> {
         val wanted = tokens(text)
         return if (wanted.isEmpty()) foods else foods.filter { f -> val name = tokens(f.name); wanted.all { w -> name.any { it.startsWith(w) } } }
+    }
+
+    /** Like [matching], but when nothing matches it forgives spelling and spacing, so "bigmac" and "wopper" are found. For menus, where a near miss is easy to see. */
+    fun forgiving(foods: List<Food>, text: String): List<Food> = matching(foods, text).ifEmpty { closest(foods, text).map { it.first } }
+
+    /** How the nearest dish in [foods] spells [text], or null when nothing is near. */
+    fun spelling(foods: List<Food>, text: String): String? = closest(foods, text).firstOrNull()?.second
+
+    /** The nearest dishes, each with its own spelling of what was typed. */
+    private fun closest(foods: List<Food>, text: String): List<Pair<Food, String>> {
+        val typed = tokens(text)
+        val whole = typed.joinToString("")
+        if (whole.length < 4) return emptyList()
+        val near = foods.mapNotNull { f ->
+            val name = f.name.lowercase().unaccented().replace("'", "").split(Regex("[^a-z0-9%]+")).filter { it.isNotEmpty() && it !in ignore }
+            /** The closest run of up to [most] words in the name. */
+            fun find(word: String, most: Int): Pair<Int, String>? = name.indices.flatMap { i -> (1..most).filter { i + it <= name.size }.map { name.subList(i, i + it) } }
+                .mapNotNull { run -> misspelled(word, run.joinToString("") { singular(it) })?.let { it to run.joinToString(" ") } }.minByOrNull { it.first }
+            val together = find(whole, typed.size + 2)
+            val apart = typed.map { find(it, 2) }.takeIf { null !in it }?.filterNotNull()?.let { w -> w.sumOf { it.first } to w.joinToString(" ") { it.second } }
+            listOfNotNull(together, apart).minByOrNull { it.first }?.let { Triple(f, it.first, it.second) }
+        }
+        val best = near.minOfOrNull { it.second } ?: return emptyList()
+        return near.filter { it.second == best }.sortedBy { n -> tokens(n.first.name).count { it !in setOf("small", "regular", "medium", "large") } }.map { it.first to it.third }
+    }
+
+    /** How many letters of [typed] are wrong for [word], or null when it's likely another word. Numbers are never guessed. */
+    private fun misspelled(typed: String, word: String): Int? {
+        if (word == typed || typed.length >= 3 && word.startsWith(typed)) return 0
+        val most = when (typed.length) { in 0..3 -> return null; in 4..6 -> 1; else -> 2 }
+        if (abs(typed.length - word.length) > most || typed.filter { it.isDigit() } != word.filter { it.isDigit() } || most == 1 && typed[0] != word[0]) return null
+        // Wrong, missing, extra and swapped letters each count as one.
+        val d = Array(typed.length + 1) { i -> IntArray(word.length + 1) { j -> if (i == 0) j else if (j == 0) i else 0 } }
+        for (i in 1..typed.length) for (j in 1..word.length) {
+            d[i][j] = minOf(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + if (typed[i - 1] == word[j - 1]) 0 else 1)
+            if (i > 1 && j > 1 && typed[i - 1] == word[j - 2] && typed[i - 2] == word[j - 1]) d[i][j] = minOf(d[i][j], d[i - 2][j - 2] + 1)
+        }
+        return d[typed.length][word.length].takeIf { it <= most }
     }
 
     fun lookup(item: SpokenItem): Food? = best(item.food)?.let { food(it, item) }

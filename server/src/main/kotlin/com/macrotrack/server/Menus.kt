@@ -69,12 +69,13 @@ class Menus(
     /** What fits [budget], or with [find] the dishes of that name, or the whole menu when it's blank. */
     fun restaurant(name: String, budget: Macros, find: String? = null): List<Food> {
         fun pick(foods: List<Food>) = LocalFoods.matching(foods, find.orEmpty())
+        fun near(foods: List<Food>) = LocalFoods.forgiving(foods, find.orEmpty())
         for (typos in listOf(false, true)) {
             val places = state.places.filterValues { it.dishes.isNotEmpty() }
             val place = LocalFoods.find(name, places.keys, typos)
             val own = place?.let { places.getValue(it).dishes }.orEmpty()
             // A chain's published numbers beat estimates from its website.
-            if (place != null && (own.count { it.origin == "Published" } * 2 >= own.size || !isKnownChain(place))) return pick(own.map(::food))
+            if (place != null && (own.count { it.origin == "Published" } * 2 >= own.size || !isKnownChain(place))) return near(own.map(::food))
             val chain = LocalFoods.find(name, state.chains.map { it.name }, typos)?.let { n -> state.chains.first { it.name == n } }
             val menu = LocalFoods.menu(name, newer, typos)
             val saved = pick(menu)
@@ -83,10 +84,20 @@ class Menus(
             // The live list holds only what fits, so a short one is topped up with the saved menu.
             if (live.size >= 4 && find == null || !find.isNullOrBlank() && live.isNotEmpty()) return live
             if (live.isNotEmpty() || saved.isNotEmpty()) return live.map { it.name.lowercase() }.toSet().let { have -> live + saved.filter { it.name.lowercase() !in have } }
+            if (!find.isNullOrBlank()) respelled(chain, menu + own.map(::food), find).let { if (it.isNotEmpty()) return it }
             if (own.isNotEmpty()) return pick(own.map(::food))
             if (find != null && (chain != null || menu.isNotEmpty())) return emptyList()
         }
-        return pick(LocalFoods.typical(name))
+        return near(LocalFoods.typical(name))
+    }
+
+    /** Dishes for a misspelled [find]. The live list only finds exact letters, so it's asked for the saved menu's spelling, or else for everything that starts the same. */
+    private fun respelled(chain: Chain?, saved: List<Food>, find: String): List<Food> {
+        val near = LocalFoods.forgiving(saved, find)
+        if (chain == null) return near
+        LocalFoods.spelling(saved, find)?.let { right -> live(chain, Macros(), right).let { if (it.isNotEmpty()) return it }; return near }
+        val start = find.lowercase().filter { it.isLetterOrDigit() || it == ' ' }.trim().take(3).trim()
+        return if (start.length < 3) near else LocalFoods.forgiving(live(chain, Macros(), start), find)
     }
 
     private fun isKnownChain(place: String): Boolean {
