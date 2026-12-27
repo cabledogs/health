@@ -353,7 +353,7 @@ private fun HomeServer(m: AppModel) {
     var address by remember { mutableStateOf(m.serverAddress.removeSuffix(":443").ifBlank { "health.hurm.cloud" }) }
     var code by remember { mutableStateOf(m.serverCode) }
     Heading("Home server")
-    Muted("Your server reads label photos, understands free-form descriptions and searches restaurant menus. It sends those to Anthropic, which bills your account. Without it, the app uses the data on your phone.")
+    Muted("Your server reads label photos, understands free-form descriptions and searches restaurant menus. It sends those to Google Gemini using your key. Without it, the app uses the data on your phone.")
     OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), label = { Text("Server address") }, placeholder = { Text("health.hurm.cloud") }, singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
     OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), label = { Text("Access code") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),

@@ -1,0 +1,139 @@
+package com.macrotrack.core
+
+import kotlinx.serialization.json.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/**
+ * Runs on the home server, which holds the Gemini API key.
+ */
+class GeminiClient(
+    http: OkHttpClient,
+    private val apiKey: String,
+    private val model: String = DEFAULT_MODEL,
+    private val base: String = "https://generativelanguage.googleapis.com",
+) {
+    // Searching a restaurant's menu can take a few minutes.
+    private val http = http.newBuilder().readTimeout(5, TimeUnit.MINUTES).callTimeout(8, TimeUnit.MINUTES).build()
+
+    fun describeMeal(text: String): List<Food> = foods(ask(
+        "Work out the foods in this spoken meal log and estimate nutrition for each. Speech recognition may have misheard words. " +
+            "Give nutrition per serving, and set quantity to the number of servings eaten. Use label or published values for named brands " +
+            "and restaurants, and typical US portions when no amount is given. Return an empty list if no food is mentioned.\n\n" +
+            "<spoken_log>\n$text\n</spoken_log>", "LOW"), "Gemini estimate")
+
+    fun readLabel(jpegBase64: String): Food? = foods(ask(
+        "Read this nutrition label. Return one food with the values for one serving exactly as printed, quantity 1. If the product name " +
+            "isn't visible, use an empty name. Return an empty list if there is no readable nutrition label.",
+        "LOW", jpegBase64), "Label photo").firstOrNull()
+
+    fun restaurant(name: String, budget: Macros): List<Food> = foods(ask(
+        "Find what someone can order at the restaurant below within this budget for one meal: ${budget.kcal.toInt()} kcal, " +
+            "${budget.carbs.toInt()} g carbs, ${budget.fat.toInt()} g fat, and up to ${budget.protein.toInt()} g protein.\n" +
+            "Search the web for its current menu and nutrition, preferring the restaurant's own nutrition page. Suggest up to 8 varied meals; " +
+            "each can combine items or include changes such as no mayo, written in the name. Give totals for the whole meal, quantity 1. " +
+            "In note, say 'Published nutrition' if the numbers come from the restaurant, or 'Estimate' plus the reason if they don't. " +
+            "Return an empty list if you can't identify the restaurant.\n\n<restaurant>\n$name\n</restaurant>",
+        "MEDIUM", search = true), "Gemini web search")
+
+    private fun foods(result: JsonObject, source: String) = result["foods"].arr().mapNotNull { e ->
+        val o = e.obj() ?: return@mapNotNull null
+        fun n(k: String) = (o[k].num() ?: 0.0).coerceAtLeast(0.0)
+        Food(o["name"].str().orEmpty(), o["serving"].str()?.ifBlank { null } ?: "1 serving", Macros(n("kcal"), n("carbs_g"), n("fat_g"), n("protein_g")),
+            n("quantity").takeIf { it > 0 } ?: 1.0, source, o["note"].str()?.ifBlank { null })
+    }
+
+    private fun ask(prompt: String, thinking: String, image: String? = null, search: Boolean = false): JsonObject {
+        val first = post(body(prompt, thinking, image, search, schema = true))
+        // Older models refuse a schema and Google Search in one request, so ask for the same JSON in words instead.
+        if (first == null && search) return read(post(body(prompt + JSON_IN_WORDS, thinking, image, true, schema = false)) ?: throw LookupException(REFUSED))
+        return read(first ?: throw LookupException(REFUSED))
+    }
+
+    private fun body(prompt: String, thinking: String, image: String?, search: Boolean, schema: Boolean) = buildJsonObject {
+        putJsonArray("contents") {
+            addJsonObject {
+                put("role", "user")
+                putJsonArray("parts") {
+                    if (image != null) addJsonObject { putJsonObject("inlineData") { put("mimeType", "image/jpeg"); put("data", image) } }
+                    addJsonObject { put("text", prompt) }
+                }
+            }
+        }
+        if (search) putJsonArray("tools") { addJsonObject { putJsonObject("googleSearch") {} } }
+        putJsonObject("generationConfig") {
+            put("maxOutputTokens", 16000)
+            putJsonObject("thinkingConfig") { put("thinkingLevel", thinking) }
+            if (schema) putJsonObject("responseFormat") { putJsonObject("text") { put("mimeType", "APPLICATION_JSON"); put("schema", foodSchema) } }
+        }
+    }
+
+    private fun read(response: JsonObject): JsonObject {
+        val answer = response["candidates"].arr().firstOrNull().obj()
+            ?: throw LookupException("Gemini couldn't help with that one. Try rewording it.")
+        when (val reason = answer["finishReason"].str()) {
+            "STOP", null -> Unit
+            "SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "RECITATION" -> throw LookupException("Gemini couldn't help with that one. Try rewording it.")
+            else -> throw LookupException("Gemini didn't finish its answer ($reason). Try again.")
+        }
+        val text = answer["content"].obj()?.get("parts").arr().mapNotNull { it.obj() }
+            .filter { it["thought"].str() != "true" }.joinToString("") { it["text"].str().orEmpty() }
+        // Without a schema the JSON can arrive inside a code block or between sentences.
+        val json = text.substring(text.indexOf('{').coerceAtLeast(0), (text.lastIndexOf('}') + 1).coerceAtLeast(text.indexOf('{').coerceAtLeast(0)))
+        return runCatching { Json.parseToJsonElement(json).jsonObject.also { require(it["foods"] is JsonArray) } }
+            .getOrElse { throw LookupException("Gemini's answer couldn't be read. Try again.") }
+    }
+
+    /** Null when Gemini rejects the shape of the request, as opposed to the key or the model. */
+    private fun post(body: JsonObject, retry: Boolean = true): JsonObject? {
+        val request = Request.Builder().url("$base/v1beta/models/$model:generateContent").header("x-goog-api-key", apiKey)
+            .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+        try {
+            http.newCall(request).execute().use { r ->
+                val text = r.body?.string().orEmpty()
+                if (r.isSuccessful) return runCatching { Json.parseToJsonElement(text).jsonObject }.getOrElse { throw LookupException("Gemini's answer couldn't be read. Try again.") }
+                println("Gemini error ${r.code}: ${text.take(500)}")
+                when {
+                    "API_KEY_INVALID" in text || r.code == 401 || r.code == 403 -> throw LookupException("Google didn't accept the server's Gemini API key. Check key.env or .env on the server.")
+                    r.code == 400 -> return null
+                    r.code == 404 -> throw LookupException("The Gemini model \"$model\" isn't available. Set GEMINI_MODEL on the server to a current one.")
+                    r.code == 429 -> throw LookupException("Your Gemini account hit its usage limit. Wait a while, or check your plan in Google AI Studio.")
+                    r.code < 500 || !retry -> throw LookupException("Gemini is having trouble (${r.code}). Try again shortly.")
+                }
+            }
+        } catch (e: IOException) { throw LookupException("Your server couldn't reach Gemini.", e) }
+        // Gemini is often briefly overloaded.
+        Thread.sleep(2000)
+        return post(body, retry = false)
+    }
+
+    companion object {
+        const val DEFAULT_MODEL = "gemini-3.8-flash"
+        private const val REFUSED = "Gemini didn't accept the request. The server's log has the details."
+        private const val JSON_IN_WORDS = "\n\nAnswer with JSON only, in this shape: " +
+            """{"foods":[{"name":"","serving":"","note":"","quantity":1,"kcal":0,"carbs_g":0,"fat_g":0,"protein_g":0}]}"""
+        private val foodSchema = buildJsonObject {
+            put("type", "object"); put("additionalProperties", false)
+            putJsonArray("required") { add("foods") }
+            putJsonObject("properties") {
+                putJsonObject("foods") {
+                    put("type", "array")
+                    putJsonObject("items") {
+                        put("type", "object"); put("additionalProperties", false)
+                        val text = listOf("name", "serving", "note")
+                        val numbers = listOf("quantity", "kcal", "carbs_g", "fat_g", "protein_g")
+                        putJsonArray("required") { (text + numbers).forEach { add(it) } }
+                        putJsonObject("properties") {
+                            text.forEach { putJsonObject(it) { put("type", "string") } }
+                            numbers.forEach { putJsonObject(it) { put("type", "number") } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

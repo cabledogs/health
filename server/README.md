@@ -1,13 +1,13 @@
 # MacroTrack home server
 
 Does the AI work for the app: reads label photos, understands spoken meals, and searches restaurant menus.
-Your Anthropic API key stays here and never goes on the phone.
+Your Gemini API key stays here and never goes on the phone.
 
 It is one Docker container that uses only port 1987, so it won't clash with other containers.
 
 ## Start the container
 
-1. In this folder, run `cp .env.example .env` and put your Anthropic API key in `.env`.
+1. In this folder, run `cp .env.example .env` and put your Gemini API key in `.env`.
 2. Run `docker compose up -d --build`.
 3. Run `docker compose logs server` to see your access code.
 
@@ -22,7 +22,7 @@ mkdir -p /mnt/user/appdata/macrotrack/build /mnt/user/appdata/macrotrack/data &&
 curl -L https://github.com/cabledogs/health/archive/refs/heads/main.tar.gz | tar xz -C build --strip-components=2 health-main/server
 ```
 ```bash
-read -rsp "Paste your Anthropic API key, then press Enter: " K && echo "ANTHROPIC_API_KEY=$K" > key.env && chmod 600 key.env && unset K
+read -rsp "Paste your Gemini API key, then press Enter: " K && echo "GEMINI_API_KEY=$K" > key.env && chmod 600 key.env && unset K
 ```
 ```bash
 docker build -t macrotrack-server build
@@ -68,7 +68,11 @@ Open Goals, scroll to Home server, enter the access code, then tap Save and test
 **No proxy?** Forward TCP port 1987 on your router to this machine instead. The app finds it by itself and checks that the server knows
 your access code before trusting its certificate.
 
-**Cost and privacy.** Each AI request is billed to your Anthropic account, web searches included. Also set a spend limit in the
-Anthropic console. The model used (Claude Opus 5.6) requires Anthropic's 30-day data retention. This server stores no meals or photos.
+**Cost and privacy.** Get a key at https://aistudio.google.com/apikey. Requests use your Google account's Gemini plan; see
+https://ai.google.dev/gemini-api/docs/pricing for current free limits and prices. On the free tier, Google may use what you send,
+label photos included, to improve its products. `DAILY_LIMIT` caps requests per day. This server stores no meals or photos.
+
+**Model.** The default is `gemini-3.8-flash`. To use another, set `GEMINI_MODEL` in `.env` (or add it as a line in `key.env` on Unraid)
+and recreate the container.
 
 **Update:** `git pull`, then `docker compose up -d --build`.

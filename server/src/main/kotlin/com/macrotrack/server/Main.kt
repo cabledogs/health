@@ -22,7 +22,7 @@ import kotlin.system.exitProcess
 private const val MAX_BODY = 8 * 1024 * 1024
 
 /** Every AI request costs money, so callers need the access code and there is a daily cap. */
-class Server(private val claude: ClaudeClient, private val code: String, private val dailyLimit: Int, identity: Identity, port: Int) {
+class Server(private val gemini: GeminiClient, private val code: String, private val dailyLimit: Int, identity: Identity, port: Int) {
     private val json = Json { ignoreUnknownKeys = true }
     private var day = LocalDate.now()
     private var used = 0
@@ -49,9 +49,9 @@ class Server(private val claude: ClaudeClient, private val code: String, private
         try {
             val work: () -> List<Food> = when (path) {
                 "/v1/check" -> return reply(x, 200, FoodsReply())
-                "/v1/meal" -> json.decodeFromString(MealRequest.serializer(), body).let { r -> { claude.describeMeal(r.text.take(2000)) } }
-                "/v1/label" -> json.decodeFromString(LabelRequest.serializer(), body).let { r -> { listOfNotNull(claude.readLabel(r.jpegBase64)) } }
-                "/v1/restaurant" -> json.decodeFromString(RestaurantRequest.serializer(), body).let { r -> { claude.restaurant(r.name.take(200), r.budget) } }
+                "/v1/meal" -> json.decodeFromString(MealRequest.serializer(), body).let { r -> { gemini.describeMeal(r.text.take(2000)) } }
+                "/v1/label" -> json.decodeFromString(LabelRequest.serializer(), body).let { r -> { listOfNotNull(gemini.readLabel(r.jpegBase64)) } }
+                "/v1/restaurant" -> json.decodeFromString(RestaurantRequest.serializer(), body).let { r -> { gemini.restaurant(r.name.take(200), r.budget) } }
                 else -> return reply(x, 404, FoodsReply(error = "The app and server versions don't match."))
             }
             if (!allow()) return reply(x, 429, FoodsReply(error = "Your server reached its limit of $dailyLimit AI requests for today."))
@@ -117,12 +117,13 @@ fun accessCode(folder: File): String {
 }
 
 fun main() {
-    val key = System.getenv("ANTHROPIC_API_KEY")?.trim()?.ifEmpty { null } ?: run { System.err.println("Set ANTHROPIC_API_KEY in the .env file."); exitProcess(1) }
+    val key = System.getenv("GEMINI_API_KEY")?.trim()?.ifEmpty { null } ?: run { System.err.println("Set GEMINI_API_KEY in key.env or .env."); exitProcess(1) }
     val folder = File(System.getenv("DATA_DIR") ?: "/data").apply { mkdirs() }
     val limit = System.getenv("DAILY_LIMIT")?.toIntOrNull() ?: 100
+    val model = System.getenv("GEMINI_MODEL")?.trim()?.ifEmpty { null } ?: GeminiClient.DEFAULT_MODEL
     val code = accessCode(folder)
-    val server = Server(ClaudeClient(OkHttpClient(), { key }), code, limit, Identity(folder), ServerClient.DEFAULT_PORT)
+    val server = Server(GeminiClient(OkHttpClient(), key, model), code, limit, Identity(folder), ServerClient.DEFAULT_PORT)
     server.start()
-    println("MacroTrack server is running on port ${server.port}, up to $limit AI requests a day.")
+    println("MacroTrack server is running on port ${server.port} with $model, up to $limit AI requests a day.")
     println("Access code for the app: $code")
 }

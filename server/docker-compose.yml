@@ -7,7 +7,8 @@ services:
     restart: unless-stopped
     ports: ["1987:1987"]
     environment:
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
       DAILY_LIMIT: ${DAILY_LIMIT:-100}
     # Holds the access code and certificate. Deleting it means setting up the app's server connection again.
     volumes: ["data:/data"]

@@ -144,17 +144,43 @@ class CoreTest {
         assertEquals(listOf("calories", "carbs", "fat"), r.last().over)
     }
 
-    @Test fun claude() {
-        val answer = """{"foods":[{"name":"Bowl","serving":"1 bowl","note":"Published nutrition","quantity":1,"kcal":500,"carbs_g":40,"fat_g":15,"protein_g":45}]}"""
-        val done = buildJsonObject { put("stop_reason", "end_turn"); putJsonArray("content") { addJsonObject { put("type", "text"); put("text", answer) } } }.toString()
-        server("""{"stop_reason":"pause_turn","container":{"id":"c1"},"content":[{"type":"server_tool_use","id":"a"}]}""", done) { s, u ->
-            val r = ClaudeClient(OkHttpClient(), { "sk" }, u).restaurant("Chipotle", Macros(600.0, 50.0, 20.0, 50.0))
-            assertEquals(500.0, r.single().perServing.kcal)
-            s.takeRequest()
-            val second = Json.parseToJsonElement(s.takeRequest().body.readUtf8()).jsonObject
-            assertEquals("c1", second["container"].str()); assertEquals(2, second["messages"]!!.jsonArray.size)
+    private fun gemini(text: String, reason: String = "STOP") = buildJsonObject {
+        putJsonArray("candidates") { addJsonObject {
+            put("finishReason", reason)
+            putJsonObject("content") { putJsonArray("parts") { addJsonObject { put("text", "{thinking}"); put("thought", true) }; addJsonObject { put("text", text) } } }
+        } }
+    }.toString()
+
+    @Test fun geminiAnswers() {
+        val foods = """{"foods":[{"name":"Bowl","serving":"1 bowl","note":"Published nutrition","quantity":1,"kcal":500,"carbs_g":40,"fat_g":15,"protein_g":45}]}"""
+        server(gemini(foods)) { s, u ->
+            assertEquals(500.0, GeminiClient(OkHttpClient(), "k", base = u).readLabel("QUJD")!!.perServing.kcal)
+            val r = s.takeRequest(); val b = Json.parseToJsonElement(r.body.readUtf8()).jsonObject
+            assertEquals("/v1beta/models/gemini-3.8-flash:generateContent", r.path); assertEquals("k", r.getHeader("x-goog-api-key"))
+            assertTrue("inlineData" in b["contents"].toString()); assertNull(b["tools"])
         }
-        server("""{"stop_reason":"refusal","content":[]}""") { _, u -> assertFailsWith<LookupException> { ClaudeClient(OkHttpClient(), { "" }, u).describeMeal("x") } }
-        server("""{"error":{"message":"bad"}}""", code = 401) { _, u -> assertTrue("key" in assertFailsWith<LookupException> { ClaudeClient(OkHttpClient(), { "" }, u).describeMeal("x") }.message!!) }
+        // A model that refuses schema plus search gets a second request without the schema, and its fenced JSON is understood.
+        MockWebServer().use { s ->
+            s.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":{"message":"unsupported"}}"""))
+            s.enqueue(MockResponse().setBody(gemini("Here you go:\n```json\n$foods\n```")))
+            s.start()
+            assertEquals("Bowl", GeminiClient(OkHttpClient(), "k", base = s.url("/").toString().trimEnd('/')).restaurant("Chipotle", Macros(600.0, 50.0, 20.0, 50.0)).single().name)
+            assertTrue("responseFormat" in s.takeRequest().body.readUtf8())
+            val second = s.takeRequest().body.readUtf8()
+            assertTrue("googleSearch" in second && "responseFormat" !in second)
+        }
+    }
+
+    @Test fun geminiProblems() {
+        fun error(body: String, code: Int = 200) = MockWebServer().use { s ->
+            repeat(2) { s.enqueue(MockResponse().setResponseCode(code).setBody(body)) }; s.start()
+            assertFailsWith<LookupException> { GeminiClient(OkHttpClient(), "k", base = s.url("/").toString().trimEnd('/')).describeMeal("x") }.message!!
+        }
+        assertTrue("reword" in error("""{"promptFeedback":{"blockReason":"SAFETY"}}"""))
+        assertTrue("reword" in error(gemini("", "SAFETY")))
+        assertTrue("finish" in error(gemini("{\"foods\":[", "MAX_TOKENS")))
+        assertTrue("read" in error(gemini("sorry")))
+        assertTrue("API key" in error("""{"error":{"details":[{"reason":"API_KEY_INVALID"}]}}""", 400))
+        assertTrue("limit" in error("{}", 429)); assertTrue("GEMINI_MODEL" in error("{}", 404)); assertTrue("trouble" in error("{}", 503))
     }
 }
