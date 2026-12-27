@@ -43,167 +43,19 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-// ---- Today ----
-
 @Composable
-fun TodayScreen(m: AppModel) {
-    val today = LocalDate.now()
-    val speak = rememberSpeech("What did you have?", { m.message = it }) { m.tell(it) }
-
-    Page("MacroTrack") {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            IconButton({ m.showDay(m.day.minusDays(1)) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous day") }
-            Text(when (m.day) { today -> "Today"; today.minusDays(1) -> "Yesterday"; else -> m.day.format(DateTimeFormatter.ofPattern("EEE, MMM d")) },
-                style = MaterialTheme.typography.titleMedium)
-            IconButton({ m.showDay(m.day.plusDays(1)) }, enabled = m.day < today) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next day") }
-        }
-
-        val target = m.target
-        val eaten = m.state.eaten
-        if (target == null) {
-            Text("${eaten.kcal.toInt()} calories so far", style = MaterialTheme.typography.headlineSmall)
-            Muted("${eaten.carbs.toInt()} g carbs, ${eaten.fat.toInt()} g fat, ${eaten.protein.toInt()} g protein")
-            Button({ m.tab = Tab.GOALS }) { Text("Build my daily goal") }
-        } else {
-            val left = target.kcal - eaten.kcal
-            Column {
-                Text("${abs(left).roundToInt()}", style = MaterialTheme.typography.displayLarge, fontWeight = FontWeight.SemiBold,
-                    color = if (left < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-                Text(if (left < 0) "calories over your goal" else "calories left", style = MaterialTheme.typography.titleMedium)
-                Muted("${eaten.kcal.roundToInt()} eaten of ${target.kcal.roundToInt()}" + if (m.state.burned > 0) ", ${m.state.burned.roundToInt()} burned exercising" else "")
-            }
-            GoalBar("Carbs", eaten.carbs, target.carbs, "g", NutrientColors.carbs)
-            GoalBar("Fat", eaten.fat, target.fat, "g", NutrientColors.fat)
-            GoalBar("Protein", eaten.protein, target.protein, "g", NutrientColors.protein, overIsBad = false)
-        }
-
-        QuickAdd(m)
-
-        Heading(if (m.canTell) "Tell Gemini what you ate" else "Add food")
-        OutlinedTextField(m.prompt, { m.prompt = it }, Modifier.fillMaxWidth(), minLines = if (m.canTell) 3 else 1, maxLines = 8,
-            placeholder = { Text(if (m.canTell) "I had two scrambled eggs, toast with butter and a large coffee with cream" else "Two eggs and toast") },
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { m.tell(m.prompt) }),
-            trailingIcon = {
-                if (m.prompt.isBlank() && m.photos.isEmpty()) IconButton(speak) { Icon(Icons.Default.Mic, "Say what you had") }
-                else IconButton({ m.tell(m.prompt) }) { Icon(Icons.AutoMirrored.Filled.Send, "Add what I ate") }
-            })
-        if (m.canTell) {
-            val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS)) { m.attach(it) }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                m.photos.forEachIndexed { i, p ->
-                    Box {
-                        Image(p.asImageBitmap(), "Photo ${i + 1}", Modifier.size(72.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop)
-                        FilledTonalIconButton({ m.photos.removeAt(i) }, Modifier.align(Alignment.TopEnd).size(28.dp)) { Icon(Icons.Default.Close, "Remove photo ${i + 1}", Modifier.size(16.dp)) }
-                    }
-                }
-                if (m.photos.size < MAX_PHOTOS) {
-                    AssistChip({ m.overlay = Overlay.Scan(ScanMode.ATTACH) }, { Text("Add a photo") }, leadingIcon = { Icon(Icons.Default.PhotoCamera, null, Modifier.size(18.dp)) })
-                    AssistChip({ pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, { Text("From gallery") }, leadingIcon = { Icon(Icons.Default.PhotoLibrary, null, Modifier.size(18.dp)) })
-                }
-            }
-        }
-        m.asking.forEach { a ->
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                Muted("Adding: ${a.text}", Modifier.weight(1f))
-                TextButton({ m.stopAsking(a) }) { Text("Stop") }
-            }
-        }
-        m.added?.let { a ->
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                val total = a.foods.fold(Macros()) { t, f -> t + f.total }
-                Text("Added ${a.foods.joinToString { it.name }}: ${total.kcal.roundToInt()} cal", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
-                TextButton(m::undoAdded) { Text("Undo") }
-            }
-            if (a.text != null) TextButton(m::keepAdded) { Text("Make this a quick add button") }
-            m.brandChoices.forEach { c ->
-                Heading("Which ${c.food.name}?")
-                Muted("An estimate is logged. Tap the one you had to use its label instead.")
-                c.options.forEachIndexed { i, o ->
-                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    FoodRow(o.name, "${o.quantity.show()} × ${o.serving}", o.total, Modifier.clickable(onClickLabel = "Use this") { m.chooseBrand(c, o) })
-                }
-                TextButton({ m.chooseBrand(c, null) }) { Text("Keep the estimate") }
-            }
-        } ?: Muted(if (m.canTell) "Add photos of labels and say what you had, like \"this wrap and 3 of these\". It goes straight into your diary. Tap a food under Eaten to change it." else "Sign in to your home server under Goals to tell Gemini about whole meals in your own words.")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AddButton("Search", Icons.Default.Search, Modifier.weight(1f)) { m.openSearch() }
-            AddButton("Barcode", Icons.Default.QrCodeScanner, Modifier.weight(1f)) { m.overlay = Overlay.Scan(ScanMode.BARCODE) }
-            AddButton("Photo", Icons.Default.PhotoCamera, Modifier.weight(1f)) { m.overlay = Overlay.Scan(ScanMode.PHOTO) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AddButton("Recipe", Icons.AutoMirrored.Filled.MenuBook, Modifier.weight(1f)) { m.overlay = Overlay.RecipeInput }
-            AddButton("Manual", Icons.Default.Edit, Modifier.weight(1f)) { m.addByHand() }
-        }
-
-        Heading("Eaten")
-        if (m.state.foods.isEmpty()) Muted("Nothing logged yet. Tap the microphone and say what you had.")
-        m.state.foods.forEachIndexed { i, f ->
-            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            FoodRow(f.name, "${f.quantity.show()} × ${f.serving}", f.total, Modifier.clickable(onClickLabel = "Edit") { m.edit(f) }) {
-                val quick = m.isQuick(f.name)
-                IconButton({ m.toggleQuick(f) }) { Icon(if (quick) Icons.Default.Star else Icons.Default.StarBorder, if (quick) "Remove ${f.name} from Quick add" else "Add ${f.name} to Quick add",
-                    tint = if (quick) MaterialTheme.colorScheme.primary else LocalContentColor.current) }
-                IconButton({ m.deleteFood(f.id) }) { Icon(Icons.Default.DeleteOutline, "Delete ${f.name}") }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun QuickAdd(m: AppModel) {
-    var editing by rememberSaveable { mutableStateOf(false) }
-    var making by rememberSaveable { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Heading("Quick add")
-        if (m.quick.isNotEmpty()) TextButton({ editing = !editing }) { Text(if (editing) "Done" else "Edit") }
-    }
-    if (editing && m.quick.isNotEmpty()) m.quick.forEach { q ->
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).clickable(onClickLabel = "Change") { m.editQuick(q) }.padding(vertical = 8.dp)) { Text(q.name); Muted("${q.total.kcal.roundToInt()} cal. Tap to change.") }
-            IconButton({ m.removeQuick(q) }) { Icon(Icons.Default.Close, "Remove ${q.name}") }
-        }
-    } else {
-        if (m.quick.isEmpty()) Muted("Make a button for anything you have a lot. Foods you log on two or more days show up here by themselves.")
-        FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
-            m.quick.forEach { q ->
-                FilledTonalButton({ m.quickAdd(q) }, shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(14.dp, 8.dp)) {
-                    Column {
-                        val one = q.foods.singleOrNull()
-                        Text(if (one != null && one.quantity != 1.0) "${one.quantity.show2()} × ${q.name}" else q.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text("${q.total.kcal.roundToInt()} cal", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-            if (!making) OutlinedButton({ making = true }, shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(14.dp, 8.dp)) { Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Text("New button") }
-        }
-    }
-    if (making) {
-        var text by rememberSaveable { mutableStateOf("") }
-        val go = { if (text.isNotBlank()) { making = false; m.newQuick(text) } }
-        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("What do you have a lot?") }, placeholder = { Text("Coffee with a splash of half and half") }, maxLines = 4,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { go() }))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton({ making = false }, Modifier.weight(1f)) { Text("Cancel") }
-            Button(go, Modifier.weight(1f), enabled = text.isNotBlank()) { Text("Next") }
-        }
-    }
-}
-
-@Composable
-private fun AddButton(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) =
+internal fun AddButton(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) =
     FilledTonalButton(onClick, modifier, contentPadding = PaddingValues(4.dp, 14.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(icon, null); Text(label, maxLines = 1) }
     }
 
 @Composable
-private fun FoodRow(name: String, detail: String, t: Macros, modifier: Modifier = Modifier, action: @Composable () -> Unit = {}) =
+internal fun FoodRow(name: String, detail: String, t: Macros, modifier: Modifier = Modifier, macros: Boolean = true, action: @Composable () -> Unit = {}) =
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
             Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
             Muted(detail)
-            Muted("${t.carbs.roundToInt()} g carbs, ${t.fat.roundToInt()} g fat, ${t.protein.roundToInt()} g protein")
+            if (macros) Muted("${t.carbs.roundToInt()} g carbs, ${t.fat.roundToInt()} g fat, ${t.protein.roundToInt()} g protein")
         }
         Column(Modifier.padding(start = 12.dp), horizontalAlignment = Alignment.End) {
             Text("${t.kcal.roundToInt()}", style = MaterialTheme.typography.titleMedium); Muted("cal")
@@ -281,12 +133,21 @@ fun ReviewScreen(m: AppModel) {
     val editing = (m.overlay as? Overlay.Review)?.editing != null
     Page(if (editing) "Edit food" else "Check and add") {
         m.drafts.forEachIndexed { i, f -> key(i, m.drafts.size) { DraftEditor(f, m.drafts.size > 1, { m.drafts[i] = it }) { m.drafts.removeAt(i) } } }
+        MealPicker(m, if (editing) m.meal else m.mealNow)
         val total = m.drafts.fold(Macros()) { a, f -> a + f.total }
         Text("Total: ${total.kcal.roundToInt()} cal, ${total.carbs.roundToInt()} g carbs, ${total.fat.roundToInt()} g fat, ${total.protein.roundToInt()} g protein",
             style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton({ m.overlay = null }, Modifier.weight(1f)) { Text("Cancel") }
             Button(m::saveDrafts, Modifier.weight(1f), enabled = m.drafts.isNotEmpty() && m.drafts.all { it.quantity > 0 }) { Text(if (editing) "Save" else "Add to diary") }
+        }
+        m.state.foods.firstOrNull { it.id == (m.overlay as? Overlay.Review)?.editing }?.let { e ->
+            HorizontalDivider()
+            val quick = m.isQuick(e.name)
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                TextButton({ m.toggleQuick(e) }) { Icon(if (quick) Icons.Default.Star else Icons.Default.StarBorder, null); Spacer(Modifier.width(8.dp)); Text(if (quick) "Remove from Quick add" else "Add to Quick add") }
+                TextButton({ m.deleteFood(e.id) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Icon(Icons.Default.DeleteOutline, null); Spacer(Modifier.width(8.dp)); Text("Delete") }
+            }
         }
     }
 }
@@ -325,7 +186,7 @@ private fun DraftEditor(f: Food, removable: Boolean, onChange: (Food) -> Unit, o
     }
 }
 
-private fun Double.show2() = if (this == Math.rint(this)) toLong().toString() else String.format(java.util.Locale.US, "%.2f", this).trimEnd('0')
+internal fun Double.show2() = if (this == Math.rint(this)) toLong().toString() else String.format(java.util.Locale.US, "%.2f", this).trimEnd('0')
 
 // ---- Eat out ----
 
@@ -370,6 +231,14 @@ fun EatOutScreen(m: AppModel) {
             if (r.results.any { it.food.source == "HealthyFastFood" }) TextButton({ links.openUri("https://healthyfastfood.org") }) { Text("Nutrition data: HealthyFastFood") }
             if (r.results.size > MOST_DISHES) Muted("Showing $MOST_DISHES of ${r.results.size} dishes. Type a dish above to find others.")
             else if (r.dish == "" && r.results.any { it.food.source == "HealthyFastFood" }) Muted("This is only part of the menu. Type a dish above to search all of it.")
+            if (r.combos.isNotEmpty()) {
+                Heading("Combos that fit")
+                r.combos.forEachIndexed { i, s ->
+                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    FoodRow(s.food.name, s.food.serving, s.food.total) { TextButton({ m.startCombo(ComboOrder(r.name, main = s.food.name.removeSuffix(" meal"), side = "Fries", sideSize = Size.SMALL)) }) { Text("Choose") } }
+                }
+                if (r.results.isNotEmpty()) Heading("Dishes")
+            }
             r.results.take(MOST_DISHES).forEachIndexed { i, s ->
                 if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Column {
@@ -378,7 +247,10 @@ fun EatOutScreen(m: AppModel) {
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                         Text(when { !r.canJudge -> ""; s.fits && r.dish != null -> "Fits what's left today"; s.fits -> "Fits your budget"; else -> "Over on ${s.over.joinToString(" and ")}" }, style = MaterialTheme.typography.labelLarge,
                             color = if (s.fits) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
-                        TextButton({ m.open(s.food) }) { Text("Add") }
+                        Row {
+                            if (r.hasCombos && Combos.mains(listOf(s.food)).isNotEmpty()) TextButton({ m.startCombo(ComboOrder(r.name, main = s.food.name)) }) { Text("Make it a meal") }
+                            TextButton({ m.open(s.food) }) { Text("Add") }
+                        }
                     }
                 }
             }
@@ -387,6 +259,7 @@ fun EatOutScreen(m: AppModel) {
                 Muted("Works for any restaurant, but probably needs billing turned on for your Gemini key.")
             }
         }
+        OutlinedButton({ m.startCombo(ComboOrder(name.trim().ifEmpty { null })) }, Modifier.fillMaxWidth()) { Text("Put together a combo") }
         HorizontalDivider()
         AddWebsite(m, name)
     }
@@ -423,6 +296,7 @@ fun ExerciseScreen(m: AppModel) {
     }
 
     Page("Exercise") {
+        TextButton({ m.go(Tab.TODAY) }, contentPadding = PaddingValues(0.dp)) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null); Text("Today") }
         GoalBar("Burned " + if (m.day == LocalDate.now()) "today" else m.day.format(DateTimeFormatter.ofPattern("MMM d")),
             m.state.burned, m.burnGoal.toDouble(), "cal", MaterialTheme.colorScheme.primary, overIsBad = false)
         GoalBar("Active this week", m.state.weekMinutes, m.minutesGoal.toDouble(), "min", NutrientColors.protein, overIsBad = false)
@@ -475,14 +349,14 @@ fun ExerciseScreen(m: AppModel) {
 
 // ---- Goals ----
 
-private const val LB = 0.45359237
+internal const val LB = 0.45359237
 
 @Composable
 fun GoalsScreen(m: AppModel) = Page("Goals") {
     val old = m.profile
     fun w(kg: Double?) = kg?.let { (if (m.metric) it else it / LB).show() }.orEmpty()
     // Reload the fields when units change.
-    key(m.metric) {
+    key(m.metric, old?.weightKg) {
         var sex by remember { mutableStateOf(old?.sex) }
         var age by remember { mutableStateOf(old?.age?.toString().orEmpty()) }
         val inches = old?.let { it.heightCm / 2.54 }
@@ -542,7 +416,8 @@ private fun PlanSummary(m: AppModel, p: Plan, who: Profile) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("${p.target.kcal.roundToInt()} calories a day", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
         Text("${p.target.carbs.roundToInt()} g carbs, ${p.target.fat.roundToInt()} g fat, ${p.target.protein.roundToInt()} g protein", style = MaterialTheme.typography.titleMedium)
-        Muted("You'd stay the same weight at about ${p.maintenanceKcal.roundToInt()} calories.")
+        Muted("You'd stay the same weight at about ${p.maintenanceKcal.roundToInt()} calories${if (m.usesMeasured) ", going by your own food and weight log" else ""}.")
+        if (m.usesMeasured) TextButton(m::forgetMeasured, contentPadding = PaddingValues(0.dp)) { Text("Go back to the standard estimate") }
         p.weeksToGoal?.let { w ->
             Text("At ${wt(abs(p.kgPerWeek))} a week, you'd finish around ${LocalDate.now().plusWeeks(w.toLong()).format(DateTimeFormatter.ofPattern("MMMM yyyy"))}.")
         }
@@ -575,14 +450,14 @@ private fun HomeServer(m: AppModel) {
     Heading("Home server")
     if (m.hasServer) {
         Text("Signed in as ${m.serverUser} at ${m.serverAddress.removeSuffix(":443")}")
-        Muted("Your server sends what you say, photos of food and labels, and restaurant searches to Google Gemini using your key.")
+        Muted("Your server works out what you say and photograph. If it has its own AI, that goes first, and Google Gemini only gets what it can't do. Without one, everything goes to Gemini, using your key.")
         OutlinedButton(m::signOut) { Text("Sign out") }
         return
     }
     var address by remember { mutableStateOf(m.serverAddress.removeSuffix(":443").ifBlank { "health.hurm.cloud" }) }
     var user by remember { mutableStateOf(m.serverUser) }
     var password by remember { mutableStateOf("") }
-    Muted("Your server works out nutrition from photos of food and labels, understands free-form descriptions and searches the web for foods and restaurant menus. It sends those to Google Gemini using your key. Without it, the app uses the data on your phone and Open Food Facts.")
+    Muted("Your server works out nutrition from photos of food and labels, understands free-form descriptions and looks up restaurant menus. It uses its own AI if you've set one up, and Google Gemini for the rest. Without it, the app uses the data on your phone and Open Food Facts.")
     OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), label = { Text("Server address") }, singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
     OutlinedTextField(user, { user = it }, Modifier.fillMaxWidth(), label = { Text("Username") }, singleLine = true,

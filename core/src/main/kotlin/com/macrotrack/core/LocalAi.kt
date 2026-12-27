@@ -27,9 +27,12 @@ class LocalAi(http: OkHttpClient, base: String, private val seconds: Long = 30) 
             putJsonObject("response_format") { put("type", "json_schema"); putJsonObject("json_schema") { put("name", "answer"); put("strict", true); put("schema", schema) } }
         }
         val request = Request.Builder().url(url).post(body.toString().toRequestBody("application/json".toMediaType())).build()
-        try {
-            http.newBuilder().callTimeout(seconds, TimeUnit.SECONDS).build().newCall(request).execute().use { r ->
+        val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds)
+        while (true) try {
+            http.newBuilder().callTimeout(maxOf(1, until - System.nanoTime()), TimeUnit.NANOSECONDS).build().newCall(request).execute().use { r ->
                 val text = r.body?.string().orEmpty()
+                // It has just started, so waiting beats giving up.
+                if (r.code == 503 && "Loading model" in text && System.nanoTime() < until) { Thread.sleep(1000); return@use }
                 if (!r.isSuccessful) throw LookupException("Your own AI had a problem (${r.code}): ${text.take(200)}")
                 return runCatching {
                     val choice = Json.parseToJsonElement(text).jsonObject["choices"].arr().first().jsonObject

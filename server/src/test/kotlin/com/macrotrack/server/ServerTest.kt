@@ -78,18 +78,52 @@ class ServerTest {
         home.takeRequest().let { r -> assertEquals("/v1/chat/completions", r.path); val b = r.body.readUtf8(); assertTrue("data:image/jpeg;base64,QUJD" in b && "json_schema" in b) }
         assertEquals(0, google.requestCount)
         // Gemini only hears about the food without a label.
-        local(wrap + "," + food("a Skyline cheese coney", false, 0, 0, 0.0, 0)); google.enqueue(answer("Coney"))
+        local(wrap + "," + food("a Skyline cheese coney", false, 0, 0, 0.0, 0)); local(""); google.enqueue(answer("Coney"))
         assertEquals(listOf("this wrap", "Coney"), g.describeMeal("this wrap and a Skyline cheese coney", listOf("QUJD")).map { it.name })
         assertTrue("QUJD" !in google.takeRequest().body.readUtf8())
         // Misread numbers, no label or an error: Gemini looks at the photo.
         local(food("Misread", true, 310, 24, 15.0, 2)); google.enqueue(answer("Label")); assertEquals("Label", g.readPhoto("QUJD").single().name)
-        local(""); google.enqueue(answer("Eggs")); assertEquals("Eggs", g.readPhoto("QUJD").single().name)
+        repeat(2) { local("") }; google.enqueue(answer("Eggs")); assertEquals("Eggs", g.readPhoto("QUJD").single().name)
         home.enqueue(MockResponse().setResponseCode(503)); google.enqueue(answer("Soup")); assertEquals("Soup", g.readPhoto("QUJD").single().name)
-        // Typed meals go to Gemini. When it fails, the home AI's estimate is better than nothing.
-        google.enqueue(answer("Bowl")); assertEquals("Bowl", g.describeMeal("a bowl").single().name)
-        repeat(2) { google.enqueue(MockResponse().setResponseCode(429)) }; local(wrap); assertTrue("Rough" in g.describeMeal("a wrap").single().note!!)
+        // Gemini gets a typed meal the home AI makes nothing of. When it fails too, the home AI's estimate is better than nothing.
+        local(""); google.enqueue(answer("Bowl")); assertEquals("Bowl", g.describeMeal("a bowl").single().name)
+        repeat(2) { google.enqueue(MockResponse().setResponseCode(429)) }; local(""); local(wrap); assertTrue("Rough" in g.describeMeal("a wrap").single().note!!)
         assertTrue(!g.checkLocalWith(home))
         google.enqueue(answer("Toast")); assertEquals("Toast", g.readPhoto("QUJD").single().name)
+    }
+    @Test fun mealsStayAtHome() {
+        val home = MockWebServer().apply { start() }
+        fun local(vararg items: String) = home.enqueue(MockResponse().setBody(buildJsonObject {
+            putJsonArray("choices") { addJsonObject { putJsonObject("message") { put("content", """{"foods":[${items.joinToString()}]}""") } } }
+        }.toString()))
+        fun item(kind: String, brand: String, food: String, amount: Double = 1.0, unit: String = "each") = """{"kind":"$kind","brand":"$brand","food":"$food","amount":$amount,"unit":"$unit"}"""
+        fun sausage(n: String, kcal: Double) = Food(n, "3 links (59 g)", Macros(kcal, 0.0, 5.0, 10.0), source = "Open Food Facts")
+        fun client(key: String) = GeminiClient(OkHttpClient(), key, base = google.url("/").toString().trimEnd('/'), local = LocalAi(OkHttpClient(), home.url("/").toString()), products = { q ->
+            when { "Jones" in q || "jone" in q -> listOf(sausage("Jones Dairy Farm Chicken Sausage", 90.0)); "beer" in q -> listOf(Food("Bud Light Lime Beer", "100 g", Macros(), source = "Open Food Facts")); "Bud" in q -> listOf(Food("Bud Light", "1 portion (12 fl oz)", Macros(110.0, 7.0, 0.0, 1.0), source = "Open Food Facts"))
+                "argarita" in q -> listOf(Food("Pizza Margarita", "1 pizza (274 g)", Macros(740.0, 84.0, 27.0, 35.0), source = "Open Food Facts")); else -> emptyList() }
+        }).apply { dishes = { place, dish -> if ("Skyline" in place) LocalFoods.matching(LocalFoods.restaurant("Skyline"), dish) else emptyList() } }
+        val g = client("g-test")
+        // Numbers come from the lists, whatever the model may think it knows. A lost brand is put back.
+        local(item("everyday", "", "scrambled eggs", 2.0), item("everyday", "", "chicken sausages", 3.0))
+        g.describeMeal("I had two scrambled eggs and three Jones Dairy Farms chicken sausages").let { r -> assertEquals(2, r.size); assertEquals(90.0, r[1].total.kcal, 0.1); assertEquals("Jones Dairy Farm Chicken Sausage", r[1].name) }
+        // Sizes nobody asked for aren't picked, and butter isn't forgotten.
+        local(item("restaurant", "Skyline", "3-way"), item("restaurant", "Skyline", "cheese coney", 2.0)); assertEquals(listOf("3-Way-regular", "Cheese Coney"), g.describeMeal("Skyline 3-way and two cheese coneys").map { it.name })
+        local(item("everyday", "", "baked potato")); assertEquals(2, g.describeMeal("a baked potato with butter").size)
+        // One food's brand doesn't rub off on another, and a margarita isn't a pizza.
+        local(item("restaurant", "Bud Light", "pepperoni pizza", 2.0, "slice"), item("restaurant", "Bud Light", "beer")); g.describeMeal("two slices of pepperoni pizza and a bud light").let { r -> assertTrue("Pizza" in r[0].name); assertEquals("Bud Light", r[1].name) }
+        local(item("packaged", "Margarita", "margaritas", 2.0)); assertEquals("Margarita", g.describeMeal("two margaritas").single().name)
+        assertEquals(0, google.requestCount)
+        // Gemini gets only what nothing else knows, or everything when a claim went missing.
+        local(item("everyday", "", "egg", 2.0), item("restaurant", "Nowhere Grill", "house special")); google.enqueue(answer("Special"))
+        assertEquals(2, g.describeMeal("two eggs and the house special at Nowhere Grill").size); google.takeRequest().body.readUtf8().let { assertTrue("house special" in it && "2 egg" !in it) }
+        local(item("everyday", "", "tortilla")); google.enqueue(answer("Zero")); assertEquals("Zero", g.describeMeal("a zero carb tortilla").single().name)
+        assertEquals(2, google.requestCount)
+        // It works without a Gemini key, and says so when that's a problem.
+        local(item("everyday", "", "banana")); assertEquals(1, client("").describeMeal("a banana").size)
+        local(""); home.enqueue(MockResponse().setResponseCode(500)); assertTrue("no Gemini key" in assertFailsWith<LookupException> { client("").describeMeal("mystery") }.message!!)
+        // Just started: it waits rather than giving up.
+        home.enqueue(MockResponse().setResponseCode(503).setBody("""{"error":{"message":"Loading model"}}""")); local(item("everyday", "", "banana")); assertEquals(1, g.describeMeal("a banana").size)
+        assertEquals(2, google.requestCount); home.shutdown()
     }
     private fun GeminiClient.checkLocalWith(home: MockWebServer): Boolean { home.shutdown(); return checkLocal()!!.first }
 

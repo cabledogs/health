@@ -10,13 +10,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.DirectionsRun
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -38,24 +40,25 @@ fun App(m: AppModel) {
 
     when (val o = m.overlay) {
         is Overlay.Scan -> {
-            BackHandler { m.overlay = null }
-            ScanScreen(o.mode, m::onBarcode, if (o.mode == ScanMode.ATTACH) m::attach else m::onPhoto, m::onLabel, { m.overlay = null })
+            BackHandler { m.overlay = Overlay.Add }
+            ScanScreen(o.mode, m::onBarcode, if (o.mode == ScanMode.ATTACH) m::attach else m::onPhoto, m::onLabel, { m.overlay = Overlay.Add })
             return
         }
         else -> Unit
     }
-    BackHandler(m.overlay != null || m.tab != Tab.TODAY) { if (m.overlay != null) m.overlay = null else m.tab = Tab.TODAY }
+    BackHandler(m.overlay != null || m.tab != Tab.TODAY) { if (m.overlay is Overlay.Combo) m.dropCombo() else if (m.overlay != null) m.overlay = null else m.go(Tab.TODAY) }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
             if (m.overlay == null) NavigationBar {
-                Tab.entries.forEach { t ->
-                    NavigationBarItem(m.tab == t, { m.tab = t }, label = { Text(t.label) }, icon = {
-                        Icon(when (t) {
-                            Tab.TODAY -> Icons.Default.Today; Tab.EAT_OUT -> Icons.Default.Restaurant
-                            Tab.EXERCISE -> Icons.AutoMirrored.Filled.DirectionsRun; Tab.GOALS -> Icons.Default.Flag
-                        }, null)
+                Tab.entries.filter { it.inBar }.forEach { t ->
+                    if (t == Tab.EAT_OUT) Box(Modifier.weight(1f).align(Alignment.CenterVertically), Alignment.Center) {
+                        FloatingActionButton({ m.openAdd() }, shape = CircleShape, containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
+                            elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp)) { Icon(Icons.Default.Add, "Add food") }
+                    }
+                    NavigationBarItem(m.tab == t || t == Tab.TODAY && !m.tab.inBar, { m.go(t) }, label = { Text(t.label, maxLines = 1) }, icon = {
+                        Icon(when (t) { Tab.TODAY -> Icons.Default.Today; Tab.QUICK -> Icons.Default.Star; Tab.EAT_OUT -> Icons.Default.Restaurant; else -> Icons.Default.Flag }, null)
                     })
                 }
             }
@@ -67,7 +70,11 @@ fun App(m: AppModel) {
                 m.overlay is Overlay.QuickReview -> QuickReviewScreen(m)
                 m.overlay is Overlay.Search -> SearchScreen(m)
                 m.overlay is Overlay.RecipeInput -> RecipeScreen(m)
+                m.overlay is Overlay.Add -> AddScreen(m)
+                m.overlay is Overlay.Combo -> ComboScreen(m)
                 m.tab == Tab.TODAY -> TodayScreen(m)
+                m.tab == Tab.QUICK -> QuickScreen(m)
+                m.tab == Tab.WEIGHT -> WeightScreen(m)
                 m.tab == Tab.EAT_OUT -> EatOutScreen(m)
                 m.tab == Tab.EXERCISE -> ExerciseScreen(m)
                 else -> GoalsScreen(m)
@@ -86,11 +93,11 @@ fun App(m: AppModel) {
 // ---- Shared pieces ----
 
 @Composable
-fun Page(title: String, content: @Composable ColumnScope.() -> Unit) = Column(
+fun Page(title: String?, gap: Int = 16, content: @Composable ColumnScope.() -> Unit) = Column(
     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
-    verticalArrangement = Arrangement.spacedBy(16.dp),
+    verticalArrangement = Arrangement.spacedBy(gap.dp),
 ) {
-    Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+    if (title != null) Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
     content()
 }
 

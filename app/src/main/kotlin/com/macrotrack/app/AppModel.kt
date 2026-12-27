@@ -14,6 +14,8 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.macrotrack.core.*
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -25,15 +27,33 @@ import okhttp3.OkHttpClient
 import java.io.ByteArrayOutputStream
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.temporal.TemporalAdjusters
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-enum class Tab(val label: String) { TODAY("Today"), EAT_OUT("Eat out"), EXERCISE("Exercise"), GOALS("Goals") }
+/** Exercise and weight are opened from Today, so the bar has room for a big add button. */
+enum class Tab(val label: String, val inBar: Boolean = true) { TODAY("Today"), QUICK("Quick add"), EAT_OUT("Eat out"), GOALS("Goals"), EXERCISE("Exercise", false), WEIGHT("Weight", false) }
+
+/** A fast food meal being put together. [open] is what hasn't been answered yet. */
+data class ComboState(
+    val order: ComboOrder, val said: String, val menu: List<Food> = emptyList(), val options: List<Food> = emptyList(), val loading: Boolean = false,
+    val main: Food? = null, val side: String? = order.side, val sideSize: Size? = order.sideSize, val drink: String? = order.drink, val drinkSize: Size? = order.drinkSize, val quantity: Double = order.quantity,
+    /** Whether this becomes a quick add button instead of a diary entry. */
+    val forButton: Boolean = false,
+) {
+    val sides = if (order.place == null) emptyList() else Combos.sides(menu, order.breakfast)
+    private val chosenSide = sides.firstOrNull { it.name == side }
+    val sideSizes = chosenSide?.sizes?.keys?.filterNotNull().orEmpty()
+    val sideFood = chosenSide?.sizes?.let { it[sideSize] ?: it[null] }
+    val drinkFood = drink?.let { d -> drinkSize?.let { Combos.drink(d, it) } }
+    val foods = listOfNotNull(main, sideFood, drinkFood?.takeIf { it.perServing.kcal > 0 }).map { it.copy(quantity = quantity) }
+    val open = listOfNotNull("dish".takeIf { main == null }, "side".takeIf { side == null || side != Combos.NONE && sideFood == null }, "drink".takeIf { drink == null }, "drink size".takeIf { drink != null && drink != Combos.NONE && drinkSize == null })
+}
 /** Real products that could be the [food] logged as entry [id]. */
 data class BrandChoice(val id: Long, val day: LocalDate, val food: Food, val options: List<Food>)
-data class Asking(val text: String, val day: LocalDate, val photos: List<Bitmap> = emptyList())
+data class Asking(val text: String, val day: LocalDate, val photos: List<Bitmap> = emptyList(), val meal: Meal = Meal.SNACKS)
 /** Foods the prompt or a quick add button just added, so they can be taken back. [text] is what was said. */
 data class Added(val day: LocalDate, val foods: List<Food>, val ids: List<Long>, val text: String? = null)
 
@@ -43,6 +63,9 @@ enum class ScanMode { BARCODE, PHOTO, ATTACH }
 sealed interface Overlay {
     data class Scan(val mode: ScanMode) : Overlay
     data object Search : Overlay
+    /** Every way to add food, opened by the + button. */
+    data object Add : Overlay
+    data object Combo : Overlay
     data object RecipeInput : Overlay
     /** [editing] is the id of an entry already in the diary. */
     data class Review(val editing: Long? = null) : Overlay
@@ -61,10 +84,12 @@ data class SearchState(val text: String, val past: List<Food>, val common: List<
     val asked: Boolean = false, val loading: Boolean = false)
 
 /** With [dish] set, these are menu items the user looked up. Otherwise they're suggestions that fit. */
-data class RestaurantState(val name: String, val results: List<Suggestion>, val fromWeb: Boolean = false, val dish: String? = null, val canJudge: Boolean = true)
+data class RestaurantState(val name: String, val results: List<Suggestion>, val fromWeb: Boolean = false, val dish: String? = null, val canJudge: Boolean = true,
+    /** Main dishes that fit as a whole meal, and whether dishes here can be had as one. */
+    val combos: List<Suggestion> = emptyList(), val hasCombos: Boolean = false)
 
 const val MAX_PHOTOS = 4
-private const val MAX_QUICK = 8
+private const val MAX_QUICK = 20
 
 class AppModel(app: Application) : AndroidViewModel(app) {
     private val diary = Store(app)
@@ -85,7 +110,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var restaurant by mutableStateOf<RestaurantState?>(null); private set
 
     var profile by mutableStateOf(prefs.profile); private set
-    var plan by mutableStateOf(prefs.profile?.let { runCatching { GoalCalculator.plan(it) }.getOrNull() }); private set
+    var plan by mutableStateOf(prefs.profile?.let { runCatching { GoalCalculator.plan(it, prefs.measured) }.getOrNull() }); private set
+    /** Food, exercise and weight by day, oldest first. */
+    var days by mutableStateOf(emptyList<DayLog>()); private set
+    var measured by mutableStateOf<Measured?>(null); private set
+    var usesMeasured by mutableStateOf(prefs.measured != null); private set
+    private var advised by mutableStateOf(prefs.advised)
+    /** Every weigh-in, oldest first. */
+    var weights by mutableStateOf(emptyList<WeightEntry>()); private set
     var startWeight by mutableStateOf<Double?>(null); private set
     var metric by mutableStateOf(prefs.metric); private set
     var accent by mutableStateOf(prefs.accent); private set
@@ -98,8 +130,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private var serverToken by mutableStateOf(prefs.serverToken)
 
     private var job: Job? = null
-
-    init { refresh() }
 
     /** Buttons that add something in one tap: first the ones the user made, then what they log most. */
     var quick by mutableStateOf(emptyList<QuickItem>()); private set
@@ -124,6 +154,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 DayState(diary.foods(shown), diary.exercises(shown, shown), diary.exercises(monday, monday.plusDays(6)).sumOf { it.minutes }) to diary.firstWeight()
             }
             if (shown == day) { state = s; startWeight = w }
+            weights = withContext(Dispatchers.IO) { diary.weights() }
+            days = withContext(Dispatchers.IO) { diary.days(LocalDate.now().minusDays(60)) }
+            measured = profile?.let { Measured.from(days, it, LocalDate.now().toEpochDay(), eatBack) }
         }
     }
 
@@ -138,6 +171,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun showDay(d: LocalDate) { if (!d.isAfter(LocalDate.now())) { day = d; forgetAdded(); refresh() } }
 
     // ---- Adding food ----
+
+    /** The meal picked for what's added next. Without one, the time of day decides. */
+    var meal by mutableStateOf<Meal?>(null)
+    val mealNow get() = meal ?: Meal.at(LocalTime.now())
+
+    fun openAdd(m: Meal? = null) { meal = m; overlay = Overlay.Add }
+    /** Moves between the tabs, forgetting half-made choices. */
+    fun go(t: Tab) { meal = null; tab = t }
 
     /** What's typed in the prompt. It comes back when something goes wrong, so it can be sent again. */
     var prompt by mutableStateOf("")
@@ -158,20 +199,22 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (text.isBlank() && photos.isEmpty()) return
         prompt = text
         if (!canTell || photos.isEmpty() && RecipeReader.findLink(text) != null) { prompt = ""; return lookUp(text) }
-        val one = Asking(text.trim().ifEmpty { "One serving of what's in the photo" }, day, photos.toList())
+        if (photos.isEmpty()) Combos.find(text)?.let { prompt = ""; return startCombo(it, text) }
+        if (overlay == Overlay.Add) { overlay = null; tab = Tab.TODAY }
+        val one = Asking(text.trim().ifEmpty { "One serving of what's in the photo" }, day, photos.toList(), Meal.saidIn(text) ?: mealNow)
         if (one in asking) return
         forgetAdded(); prompt = ""; photos.clear(); asking += one
         askJobs[one] = viewModelScope.launch {
             var problem: String? = null
             try {
-                // Meals made only of everyday foods don't have to wait for Gemini.
+                // Meals made only of everyday foods don't have to wait for the server.
                 val known = if (one.photos.isNotEmpty()) emptyList() else withContext(Dispatchers.Default) { MealParser.parse(text).map { LocalFoods.sure(it) } }
                 val foods = if (known.isNotEmpty() && known.all { it != null }) known.filterNotNull()
                     else askGemini?.invoke(one.text, one.photos) ?: askServer(one)
-                if (foods.isEmpty()) problem = "Gemini didn't find any food in that. Try saying it another way."
+                if (foods.isEmpty()) problem = "I didn't find any food in that. Try saying it another way."
                 else {
                     val named = foods.map { it.copy(name = it.name.trim().ifBlank { "Food" }) }
-                    val ids = withContext(Dispatchers.IO) { named.map { diary.saveFood(one.day, it) } }
+                    val ids = withContext(Dispatchers.IO) { named.map { diary.saveFood(one.day, it, meal = one.meal) } }
                     brandChoices.clear()
                     added = Added(one.day, named, ids, one.text)
                     refresh()
@@ -200,7 +243,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         return withContext(Dispatchers.IO) { server.describeMeal((listOf(a.text) + labels).joinToString("\n"), jpegs) }
     }
 
-    fun attach(photo: Bitmap) { overlay = null; if (photos.size < MAX_PHOTOS) photos += photo }
+    fun attach(photo: Bitmap) { overlay = Overlay.Add; if (photos.size < MAX_PHOTOS) photos += photo }
 
     /** Pictures picked from the phone's gallery. */
     fun attach(picked: List<android.net.Uri>) {
@@ -243,9 +286,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     // ---- Quick add ----
 
     fun quickAdd(q: QuickItem) {
-        val on = day
+        val on = day; val at = mealNow
         viewModelScope.launch {
-            val ids = withContext(Dispatchers.IO) { q.foods.map { diary.saveFood(on, it) } }
+            val ids = withContext(Dispatchers.IO) { q.foods.map { diary.saveFood(on, it, meal = at) } }
             forgetAdded(); added = Added(on, q.foods, ids)
             refresh()
         }
@@ -278,6 +321,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Works out [text], such as "coffee with a splash of half and half", and shows it before it becomes a button. */
     fun newQuick(text: String) {
         if (text.isBlank()) return
+        Combos.find(text)?.let { return startCombo(it, text, forButton = true) }
         run("Working that out") {
             val items = MealParser.parse(text)
             val known = withContext(Dispatchers.Default) { items.map { LocalFoods.sure(it) } }
@@ -298,7 +342,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val old = (overlay as? Overlay.QuickReview ?: return).old
         val foods = drafts.map { it.copy(name = it.name.trim().ifBlank { "Food" }, note = null, brandSearch = null) }
         keepQuick(QuickItem(quickName.trim().ifBlank { foods.joinToString { it.name } }, foods), old)
-        overlay = null; tab = Tab.TODAY; message = "Saved to Quick add"
+        overlay = null; tab = Tab.QUICK; message = "Saved to Quick add"
     }
 
     private fun shortName(text: String) = text.trim().replace(Regex("^(?:for (?:breakfast|lunch|dinner)[, ]+)?(?:i (?:just )?(?:had|ate|drank)|i've had) (?:an? )?", RegexOption.IGNORE_CASE), "")
@@ -307,6 +351,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun lookUp(text: String) {
         if (text.isBlank()) return
         if (RecipeReader.findLink(text) != null) return addRecipe(text)
+        Meal.saidIn(text)?.let { meal = it }
+        Combos.find(text)?.let { return startCombo(it, text) }
         run("Looking that up") {
             // Everyday foods are on the phone, so only meals with something unusual need the server.
             val known = withContext(Dispatchers.Default) { MealParser.parse(text).map { LocalFoods.sure(it) } }
@@ -415,7 +461,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val usable = label?.takeIf { it.missing.size <= 1 }
             var problem: String? = null
             if (hasServer) {
-                busy = "Asking Gemini about the photo"
+                busy = "Asking your server about the photo"
                 val jpeg = withContext(Dispatchers.Default) { photo.jpegBase64() }
                 try {
                     val found = withContext(Dispatchers.IO) { server.readPhoto(jpeg) }
@@ -431,7 +477,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun addByHand() = open(Food("", "1 serving", Macros(), source = "Added by hand"))
-    fun edit(e: FoodEntry) = open(Food(e.name, e.serving, e.perServing, e.quantity, e.source), e.id)
+    fun edit(e: FoodEntry) { meal = e.meal; open(Food(e.name, e.serving, e.perServing, e.quantity, e.source), e.id) }
     fun open(f: Food, id: Long? = null) { drafts.clear(); drafts += f; overlay = Overlay.Review(id) }
 
     private fun review(foods: List<Food>, ifEmpty: String) {
@@ -442,27 +488,61 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun saveDrafts() {
         val id = (overlay as? Overlay.Review)?.editing
         val foods = drafts.map { it.copy(name = it.name.trim().ifBlank { "Food" }) }
-        val on = day
-        forgetAdded(); overlay = null; tab = Tab.TODAY
-        viewModelScope.launch { withContext(Dispatchers.IO) { foods.forEach { diary.saveFood(on, it, id) } }; refresh() }
+        val on = day; val at = if (id == null) mealNow else meal
+        forgetAdded(); overlay = null; tab = Tab.TODAY; meal = null
+        viewModelScope.launch { withContext(Dispatchers.IO) { foods.forEach { diary.saveFood(on, it, id, at) } }; refresh() }
     }
 
-    fun deleteFood(id: Long) { forgetAdded(); change { diary.delete("food", id) } }
+    fun deleteFood(id: Long) { forgetAdded(); if (overlay is Overlay.Review) overlay = null; change { diary.delete("food", id) } }
 
     // ---- Exercise ----
 
     fun addExercise(name: String, minutes: Double, kcal: Double) { val on = day; change { diary.saveExercise(on, name, minutes, kcal) } }
     fun deleteExercise(id: Long) = change { diary.delete("exercise", id) }
     fun setActivityGoals(burn: Int, minutes: Int) { burnGoal = burn; prefs.burnGoal = burn; minutesGoal = minutes; prefs.minutesGoal = minutes }
-    fun changeEatBack(v: Boolean) { eatBack = v; prefs.eatBack = v }
+    fun changeEatBack(v: Boolean) { eatBack = v; prefs.eatBack = v; refresh() }
 
     // ---- Goals and settings ----
 
     fun saveProfile(p: Profile) {
         GoalCalculator.validate(p)?.let { message = it; return }
-        profile = p; prefs.profile = p; plan = GoalCalculator.plan(p)
-        change { diary.saveWeight(LocalDate.now(), p.weightKg) }
+        // Changing only an age or a goal isn't weighing in.
+        val weighed = profile?.weightKg?.let { kotlin.math.abs(it - p.weightKg) > 0.05 } != false
+        useProfile(p)
+        change { if (weighed) diary.saveWeight(LocalDate.now(), p.weightKg) }
     }
+
+    private fun useProfile(p: Profile) { profile = p; prefs.profile = p; plan = GoalCalculator.plan(p, prefs.measured) }
+
+    // ---- Weight ----
+
+    /** Saves the weight for the day shown. The daily goal follows the newest one. */
+    fun logWeight(kg: Double) {
+        if (kg !in 30.0..320.0) { message = "Check that weight."; return }
+        val on = day
+        weightChange { diary.saveWeight(on, kg) }
+    }
+
+    fun deleteWeight(w: WeightEntry) = weightChange { diary.deleteWeight(w.day) }
+
+    /** A better goal, once the diary shows the present one is off. Offered at most once a week. */
+    val advice: Pair<Measured, Plan>? get() {
+        val p = profile ?: return null; val now = plan ?: return null
+        val seen = measured?.takeIf { it.matters(now.maintenanceKcal) && LocalDate.now().toEpochDay() - advised >= 7 } ?: return null
+        return seen to GoalCalculator.plan(p, seen.kcal)
+    }
+    fun takeAdvice() { val a = advice ?: return; prefs.measured = a.first.kcal; usesMeasured = true; answered(); useProfile(profile!!); message = "Your goal is now ${a.second.target.kcal.toInt()} calories a day" }
+    fun skipAdvice() = answered()
+    private fun answered() { advised = LocalDate.now().toEpochDay(); prefs.advised = advised }
+    /** Goes back to the formula. */
+    fun forgetMeasured() { prefs.measured = null; usesMeasured = false; answered(); profile?.let(::useProfile) }
+
+    private fun weightChange(block: () -> Unit) { viewModelScope.launch {
+        val newest = withContext(Dispatchers.IO) { block(); diary.weights().lastOrNull() }
+        val p = profile
+        if (newest != null && p != null) p.copy(weightKg = newest.kg).let { if (GoalCalculator.validate(it) == null) useProfile(it) }
+        refresh()
+    } }
 
     fun changeAccent(v: Accent) { accent = v; prefs.accent = v }
     fun changeBrightness(v: Brightness) { brightness = v; prefs.brightness = v }
@@ -490,6 +570,85 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         serverAddress = address; serverUser = user; serverToken = token
     }.isSuccess
 
+    // ---- Combos ----
+
+    var combo by mutableStateOf<ComboState?>(null); private set
+    private var comboJob: Job? = null
+
+    /** Asks for whatever [order] leaves open: the dish behind a number, the side, the drink and their sizes. */
+    fun startCombo(order: ComboOrder, said: String = "", forButton: Boolean = false) {
+        overlay = Overlay.Combo
+        if (!forButton) Meal.saidIn(said)?.let { meal = it }
+        combo = ComboState(order, said, forButton = forButton)
+        if (order.place != null) loadCombo()
+    }
+
+    private fun String.squashed() = lowercase().filter { it.isLetterOrDigit() }
+
+    private fun loadCombo() {
+        val order = combo?.order ?: return; val place = order.place ?: return
+        val known = order.key?.let { k -> prefs.combos.firstOrNull { it.name == k } }?.foods?.firstOrNull()
+        combo = combo?.copy(loading = true)
+        comboJob?.cancel()
+        comboJob = viewModelScope.launch {
+            val wanted = listOfNotNull("", "fries", order.main) + if (order.breakfast) listOf("egg", "biscuit", "hash") else emptyList()
+            val menu = menuParts(place, wanted)
+            val now = combo ?: return@launch
+            val hits = order.main?.let { Combos.main(menu, it) }.orEmpty()
+            val options = hits.ifEmpty { Combos.mains(menu).let { all -> all.filter { order.breakfast && early.containsMatchIn(it.name) }.ifEmpty { all } } }
+            // "Large" without naming a side means large fries.
+            val side = now.side ?: order.sideSize?.let { Combos.sides(menu, order.breakfast).first().name }
+            combo = now.copy(menu = menu, loading = false, side = side, main = now.main ?: known ?: hits.singleOrNull(), options = options)
+        }
+    }
+    private val early = Regex("biscuit|muffin|mcgriddle|croissan|burrito|egg|breakfast|bagel|pancake|hotcake", RegexOption.IGNORE_CASE)
+
+    /** Server answers come first because its menus are newer. */
+    private suspend fun menuParts(place: String, words: List<String>): List<Food> = withContext(Dispatchers.IO) {
+        val live = if (!hasServer) emptyList() else words.map { w -> async { runCatching { server.dishes(place, w) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
+        // USDA writes "McDONALD'S, Sausage Burrito".
+        (live + LocalFoods.restaurant(place)).map { f -> if (f.name.substringBefore(", ", "").squashed().let { it.length > 2 && place.squashed().startsWith(it) }) f.copy(name = f.name.substringAfter(", ")) else f }.distinctBy { it.name.squashed() }
+    }
+
+    fun comboPlace(name: String) { val c = combo ?: return; if (name.isNotBlank()) { combo = c.copy(order = c.order.copy(place = name.trim()), main = null, menu = emptyList()); loadCombo() } }
+    fun comboFind(dish: String) {
+        val place = combo?.order?.place ?: return
+        if (dish.isBlank()) return
+        combo = combo?.copy(loading = true)
+        comboJob?.cancel()
+        comboJob = viewModelScope.launch {
+            val found = LocalFoods.matching(menuParts(place, listOf(dish)), dish)
+            val now = combo ?: return@launch
+            combo = now.copy(loading = false, options = found.ifEmpty { now.options }, menu = (now.menu + found).distinctBy { it.name.squashed() })
+            if (found.isEmpty()) message = "Nothing called \"$dish\" is on that menu. Try one word."
+        }
+    }
+    fun changeCombo(change: ComboState.() -> ComboState) {
+        val before = combo ?: return
+        val after = before.change(); combo = after
+        // "A large Big Mac meal" leaves only the drink to ask, so the answer finishes it.
+        if (before.open == listOf("drink") && after.open.isEmpty() && !after.loading) saveCombo()
+    }
+
+    fun saveCombo() {
+        val c = combo ?: return
+        if (c.open.isNotEmpty()) return
+        c.order.copy(place = c.order.place).key?.let { k -> prefs.combos = prefs.combos.filter { it.name != k } + QuickItem(k, listOf(c.main!!.copy(quantity = 1.0))) }
+        combo = null
+        val name = c.order.number?.let { "${c.order.place}${if (c.order.breakfast) " breakfast" else ""} number $it" } ?: "${c.main!!.name} meal"
+        if (c.forButton) return reviewQuick(QuickItem(name, c.foods), null)
+        val on = day; val at = mealNow
+        overlay = null; tab = Tab.TODAY; meal = null
+        viewModelScope.launch {
+            val ids = withContext(Dispatchers.IO) { c.foods.map { diary.saveFood(on, it, meal = at) } }
+            forgetAdded(); added = Added(on, c.foods, ids, name)
+            refresh()
+            if (c.order.rest.isNotBlank()) { meal = at; tell(c.order.rest); if (overlay == null) meal = null }
+        }
+    }
+
+    fun dropCombo() { comboJob?.cancel(); val c = combo; combo = null; overlay = null; if (c != null && !c.forButton && prompt.isBlank()) prompt = c.said }
+
     // ---- Restaurants ----
 
     fun findMeals(name: String, share: Double, web: Boolean = false) {
@@ -502,7 +661,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             if (web && online == null) return@run
             // The server may hold newer menus than the phone, but either can answer.
             val menu = online?.ifEmpty { null } ?: if (web) emptyList() else withContext(Dispatchers.Default) { LocalFoods.restaurant(name) }
-            restaurant = RestaurantState(name.trim(), MenuRanker.rank(menu, safe), web)
+            // What the server sends is only what fits, so sides come from the phone's own menu too.
+            val all = withContext(Dispatchers.Default) { (menu + LocalFoods.menu(name)).distinctBy { it.name.squashed() } }
+            restaurant = RestaurantState(name.trim(), MenuRanker.rank(menu, safe), web, combos = if (web) emptyList() else Combos.thatFit(all, safe))
         }
     }
 
@@ -515,7 +676,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     private fun show(name: String, menu: List<Food>, dish: String) {
         val left = remaining
-        restaurant = RestaurantState(name, menu.map { MenuRanker.judge(it, left ?: Macros()) }, dish = dish, canJudge = left != null)
+        val combos = Combos.has(menu + LocalFoods.menu(name))
+        restaurant = RestaurantState(name, menu.map { MenuRanker.judge(it, left ?: Macros()) }, dish = dish, canJudge = left != null, hasCombos = combos)
     }
 
     /** The server finds the menu and nutrition on a restaurant's website, and checks it for changes from then on. */
@@ -566,4 +728,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         return Base64.encodeToString(ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray(), Base64.NO_WRAP)
     }
 
+    // Last, because loading can finish at once and everything it sets has to exist by then.
+    init { refresh() }
 }

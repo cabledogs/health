@@ -50,7 +50,7 @@ object LocalFoods {
         "skim milk" to "milk fat free skim", "2% milk" to "milk reduced fat 2%", "1% milk" to "milk low fat 1%", "whole milk" to "milk whole",
         "ground beef" to "ground beef cooked", "steak" to "steak", "grilled chicken" to "chicken baked broiled", "chicken breast" to "chicken breast baked broiled",
         "grilled" to "broiled", "brown rice" to "rice brown cooked", "white rice" to "rice white cooked", "rice" to "rice cooked",
-        "avocado" to "avocado raw", "pasta" to "pasta cooked", "spaghetti" to "spaghetti", "salmon" to "salmon baked broiled", "tuna salad" to "tuna salad",
+        "mayo" to "mayonnaise", "avocado" to "avocado raw", "pasta" to "pasta cooked", "spaghetti" to "spaghetti", "salmon" to "salmon baked broiled", "tuna salad" to "tuna salad",
         "broccoli" to "broccoli cooked", "coffee" to "coffee brewed", "beer" to "beer", "wine" to "wine table", "ice cream" to "ice cream", "lettuce" to "lettuce raw",
     )
     /** Variants nobody means unless they say so. */
@@ -84,6 +84,7 @@ object LocalFoods {
             s -= 0.8 * e.head.count { it !in known }
             s -= 0.12 * e.all.count { it !in known && it !in plain }
             s -= 0.7 * e.all.toSet().count { it in unusual && it !in known }
+            if ("skin eaten" in e.name && "skin" !in known) s -= 0.6
             if (e.generic) s += 0.5
             if (e.all.any { it in plain && it !in known }) s += 0.25
             (e to s).takeIf { s > 2.0 }

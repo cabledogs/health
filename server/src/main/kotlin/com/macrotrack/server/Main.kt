@@ -14,6 +14,7 @@ import java.security.KeyStore
 import java.security.cert.X509Certificate
 import java.time.LocalDate
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import kotlin.system.exitProcess
@@ -124,7 +125,6 @@ fun main(args: Array<String>) {
     val folder = File(System.getenv("DATA_DIR") ?: "/data").apply { mkdirs() }
     if (args.firstOrNull() == "account") exitProcess(accountCommand(args.drop(1), folder))
     if (args.firstOrNull() == "menu") exitProcess(menuCommand(args.drop(1), folder))
-    val key = System.getenv("GEMINI_API_KEY")?.trim()?.ifEmpty { null } ?: run { System.err.println("Set GEMINI_API_KEY in key.env or .env."); exitProcess(1) }
     val limit = System.getenv("DAILY_LIMIT")?.toIntOrNull() ?: 100
     val model = System.getenv("GEMINI_MODEL")?.trim()?.ifEmpty { null } ?: GeminiClient.DEFAULT_MODEL
     val accounts = Accounts(folder)
@@ -133,7 +133,10 @@ fun main(args: Array<String>) {
         if (it.toHttpUrlOrNull() == null) { System.err.println("LOCAL_AI_URL should look like http://192.168.1.10:8081"); exitProcess(1) }
         LocalAi(OkHttpClient(), it)
     }
-    val gemini = GeminiClient(OkHttpClient(), key, model, fastModel = fast, local = local)
+    val key = System.getenv("GEMINI_API_KEY")?.trim().orEmpty()
+    if (key.isEmpty() && local == null) { System.err.println("Set GEMINI_API_KEY or LOCAL_AI_URL in key.env or .env."); exitProcess(1) }
+    val products = FoodDatabase(OkHttpClient.Builder().callTimeout(10, TimeUnit.SECONDS).build())
+    val gemini = GeminiClient(OkHttpClient(), key, model, fastModel = fast, local = local, products = products::search)
     if (args.firstOrNull() == "homeai") {
         val (ok, line) = gemini.checkLocal() ?: (false to "LOCAL_AI_URL isn't set, so everything goes to Gemini.")
         println(line); exitProcess(if (ok) 0 else 1)
@@ -144,10 +147,11 @@ fun main(args: Array<String>) {
         println(when { results.all { it.first } -> "Your Gemini key is working."; results.any { it.first } -> "Your Gemini key is working, but one model isn't answering. The app uses the other one meanwhile."; else -> "Gemini isn't working yet. The lines above say why." })
         exitProcess(if (results.any { it.first }) 0 else 1)
     }
-    val menus = Menus(folder, OkHttpClient(), gemini, System.getenv("HFF_API_KEY")?.trim()?.ifEmpty { null })
+    val menus = Menus(folder, OkHttpClient(), gemini.takeIf { key.isNotEmpty() }, System.getenv("HFF_API_KEY")?.trim()?.ifEmpty { null })
+    gemini.dishes = { place, dish -> menus.restaurant(place, Macros(), dish) }
     val server = Server(gemini, accounts, limit, Identity(folder), ServerClient.DEFAULT_PORT, menus)
     server.start()
     menus.start()
-    println("MacroTrack server is running on port ${server.port} with $model, up to $limit AI requests a day." + if (local != null) " Your own AI reads labels first." else "")
+    println("MacroTrack server is running on port ${server.port} with ${if (local == null) model else "your own AI" + if (key.isEmpty()) "" else " first and $model as the fallback"}, up to $limit AI requests a day.")
     if (accounts.users().isEmpty()) println("No accounts yet. Create one with: docker exec -it macrotrack-server account add NAME")
 }

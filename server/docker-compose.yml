@@ -7,7 +7,7 @@ services:
     restart: unless-stopped
     ports: ["1987:1987"]
     environment:
-      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-}
       GEMINI_FAST_MODEL: ${GEMINI_FAST_MODEL:-}
       LOCAL_AI_URL: ${LOCAL_AI_URL:-}

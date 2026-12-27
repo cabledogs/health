@@ -1,13 +1,13 @@
 # MacroTrack home server
 
 Does the AI work for the app: works out nutrition from photos of food and labels, understands spoken meals, and searches the web for foods and restaurant menus.
-Your Gemini API key stays here and never goes on the phone.
+It can use an AI on your own graphics card, Google Gemini, or both. A Gemini API key stays here and never goes on the phone.
 
 It is one Docker container that uses only port 1987, so it won't clash with other containers.
 
 ## Start the container
 
-1. In this folder, run `cp .env.example .env` and put your Gemini API key in `.env`.
+1. In this folder, run `cp .env.example .env` and put your Gemini API key in `.env`. With [your own AI](#your-own-ai) the key is optional.
 2. Run `docker compose up -d --build`.
 3. Create your account as described under [Accounts](#accounts).
 
@@ -126,17 +126,26 @@ come here to be estimated by Gemini; that doesn't use web search.
 docker exec macrotrack-server gemini
 ```
 
-**Models.** Meals you type or say go to `gemini-3.5-flash-lite`, which answers sooner; `GEMINI_FAST_MODEL` changes it. If it fails, the main model answers,
+**Models.** Meals you type or say that go to Gemini use `gemini-3.5-flash-lite`, which answers sooner; `GEMINI_FAST_MODEL` changes it. If it fails, the main model answers,
 and it steps in for the main model on photos, recipes and menus. The main model's default is `gemini-3.8-flash`. To use another, set `GEMINI_MODEL` in `.env` (or add it as a line in `key.env` on Unraid)
 and recreate the container.
 
 ## Your own AI
 
-Optional. A small AI on your own graphics card can read nutrition labels, so those photos never leave your house and don't use up Gemini. It is Qwen3-VL 4B, run by
+Optional. A small AI on your own graphics card can do most of the work, with Gemini only as the fallback. It is Qwen3-VL 4B, run by
 [llama.cpp](https://github.com/ggml-org/llama.cpp), and needs a card with about 6 GB of memory, such as an Intel Arc A380.
 
-It reads labels well but remembers nutrition badly, so foods without a label still come from the built-in food list or Gemini. Gemini also takes over when the
-label's calories don't match its other numbers, or when your own AI doesn't answer. If Gemini doesn't answer a typed meal, your own AI gives a rough estimate.
+| What | Your own AI | When Gemini is asked |
+|---|---|---|
+| Nutrition labels | reads them | the label's calories don't match its other numbers |
+| Meals you type or say | splits them into foods | a food isn't in any of the lists below, or something you said got lost |
+| Photos of food | names what it sees and how much | a food isn't in any of the lists below |
+| Recipes, reading a restaurant's website, searching the web | can't | always |
+
+Small AIs remember nutrition badly, so yours never makes up the numbers. They come from USDA's list, Open Food Facts and restaurant menus. Only the foods without
+numbers go to Gemini, not the whole meal. If Gemini fails too, your own AI gives a rough estimate. Portions judged from a photo are rough either way, so check them.
+
+With `LOCAL_AI_URL` set, `GEMINI_API_KEY` can be left out. The last row of the table then doesn't work, and the app says so when something needs it.
 
 On Unraid, start it like this. The first start downloads about 3.5 GB. `/dev/dri` is the graphics card, and `172.17.0.1` keeps it reachable only from this machine.
 

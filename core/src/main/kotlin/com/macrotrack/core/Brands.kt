@@ -22,6 +22,13 @@ object Brands {
         return if (x != null && y != null) eaten.quantity * x / y else eaten.quantity
     }
 
+    /** Like [quantity], but null when the two servings can't be compared, so nothing gets multiplied by a wrong size. */
+    fun measured(eaten: Food, option: Food): Double? {
+        val a = amount(eaten.serving); val b = amount(option.serving)
+        val comparable = a != null && b != null && (a.second == b.second || a.second !in measures && b.second !in measures) || grams(eaten.serving) != null && grams(option.serving) != null
+        return if (comparable || eaten.quantity == 1.0 && a?.second !in measures - "serving") quantity(eaten, option) else null
+    }
+
     private fun amount(serving: String): Pair<Double, String>? {
         val m = Regex("""^([\d.]+)\s*([a-z]+)""").find(Numbers.normalize(serving.lowercase())) ?: return null
         return (m.groupValues[1].toDoubleOrNull()?.takeIf { it > 0 } ?: return null) to m.groupValues[2].removeSuffix("s")

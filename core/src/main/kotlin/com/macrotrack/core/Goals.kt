@@ -56,10 +56,11 @@ object GoalCalculator {
         return base + when (p.sex) { Sex.MALE -> 5.0; Sex.FEMALE -> -161.0; Sex.UNSPECIFIED -> -78.0 }
     }
 
-    fun plan(p: Profile): Plan {
+    /** [measured] is what someone really burns a day, used in place of the formula. */
+    fun plan(p: Profile, measured: Double? = null): Plan {
         validate(p)?.let { throw IllegalArgumentException(it) }
         val notes = mutableListOf<String>()
-        val maintenance = restingKcal(p) * p.activity.factor
+        val maintenance = measured ?: (restingKcal(p) * p.activity.factor)
         val lowestHealthyKg = MIN_HEALTHY_BMI * (p.heightCm / 100).pow(2)
 
         var goal = p.goalWeightKg

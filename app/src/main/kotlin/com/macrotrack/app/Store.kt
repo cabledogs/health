@@ -9,6 +9,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.content.edit
+import com.macrotrack.core.DayLog
 import com.macrotrack.core.Food
 import com.macrotrack.core.Macros
 import com.macrotrack.core.Profile
@@ -17,42 +18,58 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.security.KeyStore
 import java.time.LocalDate
+import java.time.LocalTime
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-data class FoodEntry(val id: Long, val name: String, val serving: String, val quantity: Double, val perServing: Macros, val source: String) {
+enum class Meal(val label: String) {
+    BREAKFAST("Breakfast"), LUNCH("Lunch"), DINNER("Dinner"), SNACKS("Snacks");
+    companion object {
+        /** The likely meal at this time of day. */
+        fun at(t: LocalTime) = when (t.hour) { in 4..10 -> BREAKFAST; in 11..14 -> LUNCH; in 17..21 -> DINNER; else -> SNACKS }
+        /** The meal that [text] names, as in "for breakfast I had...". */
+        fun saidIn(text: String) = Regex("\\b(?:for|at|my) (?:a )?(breakfast|lunch|dinner|supper|snack)s?\\b").find(text.lowercase())?.groupValues?.get(1)?.let { w -> when (w) { "supper" -> DINNER; "snack" -> SNACKS; else -> valueOf(w.uppercase()) } }
+    }
+}
+
+data class WeightEntry(val day: LocalDate, val kg: Double)
+
+/** [meal] is missing for foods logged before the diary had meals. */
+data class FoodEntry(val id: Long, val name: String, val serving: String, val quantity: Double, val perServing: Macros, val source: String, val meal: Meal? = null) {
     val total get() = perServing * quantity
 }
 
 data class ExerciseEntry(val id: Long, val name: String, val minutes: Double, val kcal: Double)
 
-class Store(context: Context) : SQLiteOpenHelper(context, "macrotrack.db", null, 1) {
+class Store(context: Context) : SQLiteOpenHelper(context, "macrotrack.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE food(id INTEGER PRIMARY KEY, day INTEGER NOT NULL, name TEXT NOT NULL, serving TEXT NOT NULL, quantity REAL NOT NULL, kcal REAL NOT NULL, carbs REAL NOT NULL, fat REAL NOT NULL, protein REAL NOT NULL, source TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE food(id INTEGER PRIMARY KEY, day INTEGER NOT NULL, name TEXT NOT NULL, serving TEXT NOT NULL, quantity REAL NOT NULL, kcal REAL NOT NULL, carbs REAL NOT NULL, fat REAL NOT NULL, protein REAL NOT NULL, source TEXT NOT NULL, meal INTEGER)")
         db.execSQL("CREATE TABLE exercise(id INTEGER PRIMARY KEY, day INTEGER NOT NULL, name TEXT NOT NULL, minutes REAL NOT NULL, kcal REAL NOT NULL)")
         db.execSQL("CREATE TABLE weight(day INTEGER PRIMARY KEY, kg REAL NOT NULL)")
         db.execSQL("CREATE INDEX food_day ON food(day)")
         db.execSQL("CREATE INDEX exercise_day ON exercise(day)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) { if (old < 2) db.execSQL("ALTER TABLE food ADD COLUMN meal INTEGER") }
 
-    fun saveFood(day: LocalDate, f: Food, id: Long? = null): Long {
+    /** An entry being changed keeps its meal when [meal] is null. */
+    fun saveFood(day: LocalDate, f: Food, id: Long? = null, meal: Meal? = null): Long {
         val v = ContentValues().apply {
             put("day", day.toEpochDay()); put("name", f.name); put("serving", f.serving); put("quantity", f.quantity)
             put("kcal", f.perServing.kcal); put("carbs", f.perServing.carbs); put("fat", f.perServing.fat)
             put("protein", f.perServing.protein); put("source", f.source)
+            if (meal != null) put("meal", meal.ordinal)
         }
         if (id == null) return writableDatabase.insertOrThrow("food", null, v)
         writableDatabase.update("food", v, "id=?", arrayOf("$id"))
         return id
     }
 
-    fun foods(day: LocalDate) = query("SELECT id,name,serving,quantity,kcal,carbs,fat,protein,source FROM food WHERE day=? ORDER BY id", day.toEpochDay()) {
+    fun foods(day: LocalDate) = query("SELECT id,name,serving,quantity,kcal,carbs,fat,protein,source,meal FROM food WHERE day=? ORDER BY id", day.toEpochDay()) {
         FoodEntry(it.getLong(0), it.getString(1), it.getString(2), it.getDouble(3),
-            Macros(it.getDouble(4), it.getDouble(5), it.getDouble(6), it.getDouble(7)), it.getString(8))
+            Macros(it.getDouble(4), it.getDouble(5), it.getDouble(6), it.getDouble(7)), it.getString(8), if (it.isNull(9)) null else Meal.entries.getOrNull(it.getInt(9)))
     }
 
     /** Foods logged before, newest first, so recipes and regular meals can be picked again. */
@@ -83,6 +100,18 @@ class Store(context: Context) : SQLiteOpenHelper(context, "macrotrack.db", null,
         writableDatabase.insertWithOnConflict("weight", null, ContentValues().apply { put("day", day.toEpochDay()); put("kg", kg) }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
+    /** Every day since [since] with anything on it, oldest first. */
+    fun days(since: LocalDate): List<DayLog> {
+        val from = since.toEpochDay()
+        val eaten = query("SELECT day,SUM(quantity*kcal),SUM(quantity*carbs),SUM(quantity*fat),SUM(quantity*protein) FROM food WHERE day>=? GROUP BY day", from) { it.getLong(0) to Macros(it.getDouble(1), it.getDouble(2), it.getDouble(3), it.getDouble(4)) }.toMap()
+        val burned = query("SELECT day,SUM(kcal) FROM exercise WHERE day>=? GROUP BY day", from) { it.getLong(0) to it.getDouble(1) }.toMap()
+        val kg = query("SELECT day,kg FROM weight WHERE day>=?", from) { it.getLong(0) to it.getDouble(1) }.toMap()
+        return (eaten.keys + burned.keys + kg.keys).sorted().map { DayLog(it, eaten[it] ?: Macros(), burned[it] ?: 0.0, kg[it]) }
+    }
+
+    fun weights() = query("SELECT day,kg FROM weight ORDER BY day") { WeightEntry(LocalDate.ofEpochDay(it.getLong(0)), it.getDouble(1)) }
+    fun deleteWeight(day: LocalDate) { writableDatabase.delete("weight", "day=?", arrayOf("${day.toEpochDay()}")) }
+
     fun firstWeight() = query("SELECT kg FROM weight ORDER BY day LIMIT 1") { it.getDouble(0) }.firstOrNull()
 
     private fun <T> query(sql: String, vararg args: Long, map: (Cursor) -> T): List<T> =
@@ -101,7 +130,15 @@ class Prefs(context: Context) {
     var quick: List<QuickItem>
         get() = p.getString("quick", null)?.let { runCatching { json.decodeFromString(ListSerializer(QuickItem.serializer()), it) }.getOrNull() }.orEmpty()
         set(v) = p.edit { putString("quick", json.encodeToString(ListSerializer(QuickItem.serializer()), v)) }
+    /** What came in each numbered meal, as picked before. The name is the order's key. */
+    var combos: List<QuickItem>
+        get() = p.getString("combos", null)?.let { runCatching { json.decodeFromString(ListSerializer(QuickItem.serializer()), it) }.getOrNull() }.orEmpty()
+        set(v) = p.edit { putString("combos", json.encodeToString(ListSerializer(QuickItem.serializer()), v)) }
     var notQuick: Set<String> get() = p.getStringSet("notQuick", null).orEmpty().toSet(); set(v) = p.edit { putStringSet("notQuick", v) }
+    /** Daily burn worked out from the diary, once the user chose to use it. Zero means the formula is used. */
+    var measured get() = p.getFloat("measured", 0f).toDouble().takeIf { it > 0 }; set(v) = p.edit { putFloat("measured", v?.toFloat() ?: 0f) }
+    /** The last day a new goal was offered and answered. */
+    var advised get() = p.getLong("advised", 0); set(v) = p.edit { putLong("advised", v) }
     var metric get() = p.getBoolean("metric", false); set(v) = p.edit { putBoolean("metric", v) }
     var accent get() = p.getString("accent", null).let { n -> Accent.entries.firstOrNull { it.name == n } } ?: Accent.BLUE; set(v) = p.edit { putString("accent", v.name) }
     var brightness get() = p.getString("brightness", null).let { n -> Brightness.entries.firstOrNull { it.name == n } } ?: Brightness.PHONE; set(v) = p.edit { putString("brightness", v.name) }

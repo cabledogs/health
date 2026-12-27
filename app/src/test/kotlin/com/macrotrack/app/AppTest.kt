@@ -22,7 +22,7 @@ import java.io.File
 /** Drives the real screens and database, and saves a picture of each to build/screens. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h1100dp-xhdpi")
+@Config(sdk = [35], qualifiers = "w400dp-h850dp-xhdpi")
 class AppTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
@@ -85,7 +85,7 @@ class AppTest {
         rule.waitUntil(5000) { rule.waitForIdle(); m.state.eaten.kcal == 150.0 }
         assertEquals(1, m.state.foods.size)
 
-        rule.onNodeWithText("Exercise").performClick()
+        rule.onNodeWithText("Exercise").performScrollTo().performClick()
         rule.onAllNodesWithText("Log exercise")[1].performScrollTo().performClick()
         waitFor("Logged")
         assertEquals(Exercise.WALK.burned(30.0, 200 * 0.45359237), m.state.burned, 0.01)
@@ -117,12 +117,15 @@ class AppTest {
         assertEquals(2, m.drafts.size)
         shot("7-spoken")
         rule.onNodeWithText("Cancel").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Add food").performClick()
+        shot("9b-add")
         // With no network here, everyday foods still show, along with the reason products don't.
         rule.onNodeWithText("Recipe").performScrollTo().performClick()
         rule.onNodeWithText("Get nutrition").assertExists()
         shot("9-recipe")
         rule.onNodeWithText("Back").performScrollTo().performClick()
         shot("10-today")
+        rule.onNodeWithContentDescription("Add to Lunch").performScrollTo().performClick(); assertEquals(Meal.LUNCH, m.mealNow)
         rule.onNodeWithText("Search").performScrollTo().performClick()
         rule.onNodeWithText("Food or brand").performTextInput("banana")
         waitFor("Banana, raw") // Before search is tapped.
@@ -131,8 +134,13 @@ class AppTest {
         shot("8-search")
         rule.onAllNodesWithText("Banana, raw", substring = true)[0].performScrollTo().performClick()
         waitFor("Check and add")
-        rule.onNodeWithText("Cancel").performScrollTo().performClick()
-        rule.onNodeWithContentDescription("Delete Oatmeal").performScrollTo().performClick()
+        rule.onNodeWithText("Add to diary").performScrollTo().performClick()
+        rule.waitUntil(5000) { rule.waitForIdle(); m.state.foods.size == 2 }
+        assertEquals(Meal.LUNCH, m.state.foods.last().meal)
+        rule.onNodeWithText("Banana, raw").performScrollTo().performClick(); rule.onNodeWithText("Delete").performScrollTo().performClick()
+        rule.waitUntil(5000) { rule.waitForIdle(); m.state.foods.size == 1 }
+        rule.onNodeWithText("Oatmeal").performScrollTo().performClick()
+        rule.onNodeWithText("Delete").performScrollTo().performClick()
         rule.waitUntil(5000) { rule.waitForIdle(); m.state.foods.isEmpty() }
     }
 
@@ -143,6 +151,7 @@ class AppTest {
         m.askGemini = { t, _ -> asked += t; answer() }
         rule.setContent { MacroTheme(m.accent, m.brightness) { App(m) } }
         fun say(text: String) {
+            rule.runOnIdle { m.openAdd() }
             rule.onNode(hasSetTextAction()).performScrollTo().performTextReplacement(text)
             rule.onNodeWithContentDescription("Add what I ate").performClick()
         }
@@ -174,6 +183,7 @@ class AppTest {
             Food("Mission Zero Net Carb Tortillas", "3 tortillas (54 g)", Macros(129.0, 19.0, 5.0, 5.0), source = "Open Food Facts"),
             Food("OLE Mexican Foods Xtreme Wellness! High Fiber Zero Net Carbs Tortilla Wraps", "1 tortilla (42 g)", Macros(60.0, 13.0, 2.0, 5.0), source = "Open Food Facts")) }
         say(real); waitFor("Which Zero carb tortilla?")
+        rule.waitUntil(5000) { rule.waitForIdle(); m.state.foods.isNotEmpty() }
         assertEquals(50.0, m.state.eaten.kcal, 0.01)
         shot("13-brands")
         rule.onNodeWithText("Xtreme Wellness", substring = true).performScrollTo().performClick()
@@ -192,9 +202,11 @@ class AppTest {
         rule.onNodeWithContentDescription("Add what I ate").performClick()
         rule.waitUntil(5000) { rule.waitForIdle(); m.photos.size == 2 && m.prompt.isNotEmpty() }
         assertEquals(2, sent.size)
+        rule.runOnIdle { m.openAdd() }
         rule.onNodeWithContentDescription("Remove photo 1").performScrollTo().performClick(); rule.onNodeWithContentDescription("Remove photo 1").performClick()
         m.askGemini = { t, _ -> asked += t; answer() }
         // When it fails, nothing is added and the words are kept.
+        assertTrue(m.photos.isEmpty())
         for (a in listOf<() -> List<Food>>({ emptyList() }, { throw com.macrotrack.core.LookupException("Limit reached") }, { throw com.macrotrack.core.ServerDownException() })) {
             answer = a; val n = asked.size
             say("a skyline 3-way")
@@ -208,6 +220,7 @@ class AppTest {
         val m = AppModel(app)
         rule.setContent { MacroTheme(m.accent, m.brightness) { App(m) } }
         fun until(ok: () -> Boolean) = rule.waitUntil(5000) { rule.waitForIdle(); ok() }
+        rule.runOnIdle { m.go(Tab.QUICK) }
         // Coffee and its half and half become one button.
         rule.onNodeWithText("New button").performScrollTo().performClick()
         rule.onNodeWithText("What do you have a lot?").performTextInput("I had a coffee with a splash of half and half")
@@ -232,7 +245,10 @@ class AppTest {
         // A star in the diary makes a button, and it survives a restart.
         rule.runOnIdle { m.quickAdd(m.quick[1]) }; until { m.state.foods.size == 1 }
         rule.runOnIdle { m.showDay(today.minusDays(2)) }; until { m.state.foods.size == 2 }
-        rule.onNodeWithContentDescription("Add Birthday cake to Quick add").performScrollTo().performClick(); until { m.quick.size == 3 }
+        rule.runOnIdle { m.go(Tab.TODAY) }
+        rule.onNodeWithText("Birthday cake").performScrollTo().performClick()
+        rule.onNodeWithText("Add to Quick add").performScrollTo().performClick(); until { m.quick.size == 3 }
+        rule.onNodeWithText("Cancel").performScrollTo().performClick(); rule.runOnIdle { m.go(Tab.QUICK) }
         rule.runOnIdle { m.showDay(today) }; until { m.state.foods.size == 1 }
         rule.runOnIdle { m.message = null }
         shot("16-quick")
@@ -245,6 +261,109 @@ class AppTest {
         rule.onNodeWithText("Button name").performTextReplacement("Morning coffee")
         rule.onNodeWithText("Save button").performScrollTo().performClick()
         until { m.quick.map { it.name } == listOf("Morning coffee", "Birthday cake") }
+    }
+
+    @Test fun combos() {
+        val app = RuntimeEnvironment.getApplication() as Application
+        val m = AppModel(app)
+        m.askGemini = { t, _ -> listOf(Food(t, "1", Macros(10.0), source = "x")) }
+        rule.setContent { MacroTheme(m.accent, m.brightness) { App(m) } }
+        fun until(ok: () -> Boolean) = rule.waitUntil(5000) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50)); rule.waitForIdle(); ok() }
+        fun tap(text: String) = rule.onNodeWithText(text).performScrollTo().performClick()
+        // Everything is asked, and nothing is logged until it's answered.
+        rule.runOnIdle { m.openAdd(); m.tell("I had a bigmac meal for dinner") }
+        until { m.combo?.main != null }
+        assertEquals(listOf("side", "drink"), m.combo!!.open)
+        tap("Fries"); rule.onAllNodesWithText("Medium")[0].performScrollTo().performClick()
+        rule.onNodeWithText("Pick the drink").assertExists()
+        shot("18-combo")
+        tap("Coke"); rule.onNodeWithText("Pick the drink size").assertExists()
+        rule.onAllNodesWithText("Small")[1].performScrollTo().performClick()
+        tap("Add to diary"); until { m.state.foods.size == 3 }
+        assertEquals(listOf("Big Mac", "Medium French Fries", "Small Coke"), m.state.foods.map { it.name }); assertTrue(m.state.foods.all { it.meal == Meal.DINNER })
+        assertEquals(550.0 + 320 + 154.6, m.state.eaten.kcal, 0.5)
+        shot("19-after-combo")
+        assertTrue(Combos.thatFit(LocalFoods.restaurant("Wendy's"), Macros(2000.0, 200.0, 80.0, 100.0)).none { "Salad" in it.food.name })
+        tap("Undo"); until { m.state.foods.isEmpty() }
+        // "Large" covers the fries and the drink, so only the drink is asked, and the answer finishes it.
+        rule.runOnIdle { m.openAdd(); m.tell("a large big mac meal") }
+        until { m.combo?.main != null }; assertEquals(listOf("drink"), m.combo!!.open)
+        tap("Diet Coke"); until { m.state.foods.size == 3 }; assertNull(m.overlay)
+        assertEquals(listOf("Large fries", "Large Diet Coke"), m.state.foods.drop(1).map { it.name })
+        tap("Undo"); until { m.state.foods.isEmpty() }
+        // A number is asked once and then remembered.
+        rule.runOnIdle { m.openAdd(); m.tell("mcdonalds breakfast number 2 with a small coffee and an apple") }
+        until { m.combo?.loading == false }; assertNull(m.combo!!.main)
+        shot("20-number")
+        rule.onNodeWithText("Egg McMuffin").performScrollTo().performClick(); tap("Hash browns"); tap("Add to diary")
+        until { m.state.foods.size == 4 }
+        assertTrue(m.state.foods.any { it.name == "Egg McMuffin" }); assertTrue(m.state.foods.any { "Apple" in it.name })
+        rule.runOnIdle { m.openAdd(); m.tell("McDonald's breakfast #2") }
+        until { m.combo?.main != null }; assertEquals("Egg McMuffin", m.combo!!.main!!.name)
+        tap("Cancel"); assertNull(m.combo)
+    }
+
+    @Test fun weighIn() {
+        val app = RuntimeEnvironment.getApplication() as Application
+        val store = Store(app); val today = java.time.LocalDate.now()
+        for (i in 1..40) if (i % 4 != 0) store.saveWeight(today.minusDays(i.toLong()), (190 + i * 0.25 + (i % 3) * 0.6) * 0.45359237)
+        val m = AppModel(app)
+        rule.setContent { MacroTheme(m.accent, m.brightness) { App(m) } }
+        fun until(ok: () -> Boolean) = rule.waitUntil(5000) { rule.waitForIdle(); ok() }
+        rule.runOnIdle { m.saveProfile(Profile(Sex.MALE, 40, 178.0, 200 * 0.45359237, 180 * 0.45359237, com.macrotrack.core.Activity.LIGHT, 0.45)) }
+        until { m.weights.any { it.day == today } }
+        val before = m.target!!.kcal
+        rule.onNodeWithText("Weight").performScrollTo().performClick()
+        rule.onNodeWithText("Weight today").performTextReplacement("189.6"); rule.onNodeWithText("Update").performClick()
+        until { kotlin.math.abs(m.profile!!.weightKg - 189.6 * 0.45359237) < 0.001 }
+        assertTrue(m.target!!.kcal < before)
+        until { m.weights.last().kg < 87 }
+        shot("21-weight")
+        rule.onNodeWithContentDescription("Delete weight on $today").performScrollTo().performClick()
+        until { m.weights.last().day == today.minusDays(1) }
+        assertEquals(m.weights.last().kg, m.profile!!.weightKg, 0.001)
+        // Changing an age isn't a weigh-in.
+        val n = m.weights.size; rule.runOnIdle { m.saveProfile(m.profile!!.copy(age = 41)) }; until { m.profile!!.age == 41 }; assertEquals(n, m.weights.size)
+    }
+
+    @Test fun goalFollowsTheLog() {
+        val app = RuntimeEnvironment.getApplication() as Application
+        val store = Store(app); val today = java.time.LocalDate.now()
+        val me = Profile(Sex.MALE, 40, 178.0, 90.0, 80.0, com.macrotrack.core.Activity.LIGHT, 0.45)
+        Prefs(app).profile = me
+        val formula = GoalCalculator.plan(me)
+        // Eating what should lose weight, but not losing any.
+        for (i in 0..28) { store.saveWeight(today.minusDays(i.toLong()), 90.0 + if (i % 2 == 0) 0.3 else -0.3); if (i > 0) store.saveFood(today.minusDays(i.toLong()), Food("Food", "1", Macros(2150.0, 200.0, 70.0, 130.0), source = "x")) }
+        store.saveExercise(today.minusDays(1), "Walking", 30.0, 150.0)
+        val m = AppModel(app)
+        rule.setContent { MacroTheme(m.accent, m.brightness) { App(m) } }
+        waitFor("A better calorie goal for you")
+        shot("22-advice")
+        val offered = m.advice!!.second.target.kcal
+        assertTrue(offered < formula.target.kcal - 150); assertEquals(formula.target.kcal, m.target!!.kcal, 1.0)
+        rule.onNodeWithText("Use ", substring = true).performScrollTo().performClick()
+        rule.waitUntil(5000) { rule.waitForIdle(); m.usesMeasured }
+        assertEquals(offered, m.target!!.kcal, 1.0); assertNull(m.advice)
+        rule.runOnIdle { m.message = null; m.go(Tab.WEIGHT) }
+        rule.onNodeWithText("2150 cal eaten, 150 burned").performScrollTo()
+        shot("23-days")
+        assertEquals(offered, AppModel(app).target!!.kcal, 1.0)
+        rule.runOnIdle { m.forgetMeasured() }; assertEquals(formula.target.kcal, m.target!!.kcal, 1.0)
+    }
+
+    @Test fun oldDiaryIsKept() {
+        val app = RuntimeEnvironment.getApplication() as Application
+        val today = java.time.LocalDate.now()
+        app.openOrCreateDatabase("macrotrack.db", 0, null).use { db ->
+            db.execSQL("CREATE TABLE food(id INTEGER PRIMARY KEY, day INTEGER NOT NULL, name TEXT NOT NULL, serving TEXT NOT NULL, quantity REAL NOT NULL, kcal REAL NOT NULL, carbs REAL NOT NULL, fat REAL NOT NULL, protein REAL NOT NULL, source TEXT NOT NULL)")
+            db.execSQL("CREATE TABLE exercise(id INTEGER PRIMARY KEY, day INTEGER NOT NULL, name TEXT NOT NULL, minutes REAL NOT NULL, kcal REAL NOT NULL)")
+            db.execSQL("CREATE TABLE weight(day INTEGER PRIMARY KEY, kg REAL NOT NULL)")
+            db.execSQL("INSERT INTO food VALUES(1,${today.toEpochDay()},'Old toast','1 slice',1,80,15,1,3,'USDA')"); db.version = 1
+        }
+        val store = Store(app)
+        assertEquals("Old toast" to null, store.foods(today).single().let { it.name to it.meal })
+        store.saveFood(today, Food("New", "1", Macros(1.0), source = "x"), meal = Meal.LUNCH); assertEquals(Meal.LUNCH, store.foods(today).last().meal)
+        store.saveFood(today, Food("New 2", "1", Macros(1.0), source = "x"), store.foods(today).last().id); assertEquals(Meal.LUNCH, store.foods(today).last().meal)
     }
 
     @Test fun colorsAreReadable() {
