@@ -90,6 +90,18 @@ object LocalFoods {
         }.sortedByDescending { it.second }.map { it.first }
     }
 
+    /** Like [lookup], but only when every word is understood, so a brand or restaurant is left to a better source. */
+    fun sure(item: SpokenItem): Food? = ranked(item.food, all = true).firstOrNull()?.let { food(it, item) }
+
+    /** Loads the food list ahead of the first search. */
+    fun warmUp() { data }
+
+    /** The [foods] whose name has every word of [text], or all of them when it's blank. */
+    fun matching(foods: List<Food>, text: String): List<Food> {
+        val wanted = tokens(text)
+        return if (wanted.isEmpty()) foods else foods.filter { f -> val name = tokens(f.name); wanted.all { w -> name.any { it.startsWith(w) } } }
+    }
+
     fun lookup(item: SpokenItem): Food? = best(item.food)?.let { food(it, item) }
 
     private fun food(e: Entry, item: SpokenItem): Food {

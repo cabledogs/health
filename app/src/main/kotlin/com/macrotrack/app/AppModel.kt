@@ -13,6 +13,7 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.macrotrack.core.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,7 +30,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 enum class Tab(val label: String) { TODAY("Today"), EAT_OUT("Eat out"), EXERCISE("Exercise"), GOALS("Goals") }
-enum class ScanMode { BARCODE, LABEL }
+enum class ScanMode { BARCODE, PHOTO }
 
 sealed interface Overlay {
     data class Scan(val mode: ScanMode) : Overlay
@@ -45,9 +46,12 @@ data class DayState(val foods: List<FoodEntry> = emptyList(), val exercises: Lis
 }
 
 /** Common foods come from the phone; products from Open Food Facts or the server's web search. */
-data class SearchState(val text: String, val past: List<Food>, val common: List<Food>, val products: List<Food>, val problem: String? = null, val webSearched: Boolean = false)
+data class SearchState(val text: String, val past: List<Food>, val common: List<Food>, val products: List<Food>, val problem: String? = null, val webSearched: Boolean = false,
+    /** Whether products were asked for yet, and whether they're still on their way. */
+    val asked: Boolean = false, val loading: Boolean = false)
 
-data class RestaurantState(val name: String, val budget: Macros, val results: List<Suggestion>, val fromWeb: Boolean)
+/** With [dish] set, these are menu items the user looked up. Otherwise they're suggestions that fit. */
+data class RestaurantState(val name: String, val results: List<Suggestion>, val fromWeb: Boolean = false, val dish: String? = null, val canJudge: Boolean = true)
 
 class AppModel(app: Application) : AndroidViewModel(app) {
     private val diary = Store(app)
@@ -107,6 +111,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (now != today) { if (day == today) day = now; today = now; refresh() }
     }
 
+    init { viewModelScope.launch(Dispatchers.Default) { LocalFoods.warmUp() } }
+
     fun showDay(d: LocalDate) { if (!d.isAfter(LocalDate.now())) { day = d; refresh() } }
 
     // ---- Adding food ----
@@ -115,6 +121,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (text.isBlank()) return
         if (RecipeReader.findLink(text) != null) return addRecipe(text)
         run("Looking that up") {
+            // Everyday foods are on the phone, so only meals with something unusual need the server.
+            val known = withContext(Dispatchers.Default) { MealParser.parse(text).map { LocalFoods.sure(it) } }
+            if (known.isNotEmpty() && known.all { it != null }) { review(known.filterNotNull(), ""); return@run }
             viaServer { describeMeal(text) }?.let { if (it.isEmpty()) findByName(text) else review(it, ""); return@run }
             val items = MealParser.parse(text)
             val found = withContext(Dispatchers.Default) { items.map { it to LocalFoods.lookup(it) } }
@@ -128,19 +137,37 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Search by name ----
 
-    fun openSearch() {
-        search = null; overlay = Overlay.Search
-        viewModelScope.launch { val past = withContext(Dispatchers.IO) { diary.pastFoods("") }; if (search == null) search = SearchState("", past, emptyList(), emptyList()) }
+    var searchText by mutableStateOf(""); private set
+    private var searchJob: Job? = null
+
+    fun openSearch() { overlay = Overlay.Search; typeSearch("") }
+
+    /** The phone's own foods, shown while typing. */
+    fun typeSearch(text: String) {
+        searchText = text
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch { delay(80); search = onPhone(text.trim()) }
     }
 
-    fun searchFor(text: String) { if (text.isNotBlank()) run("Searching") { findByName(text.trim()) } }
+    fun searchFor(text: String) { if (text.isNotBlank()) findByName(text.trim()) }
 
-    private suspend fun findByName(text: String) {
-        val common = withContext(Dispatchers.Default) { LocalFoods.search(text) }
-        val products = try { withContext(Dispatchers.IO) { Result.success(database.search(text)) } } catch (e: LookupException) { Result.failure(e) }
+    private suspend fun onPhone(text: String): SearchState {
         val past = withContext(Dispatchers.IO) { diary.pastFoods(text) }
-        search = SearchState(text, past, common, products.getOrDefault(emptyList()), products.exceptionOrNull()?.message)
-        overlay = Overlay.Search
+        return SearchState(text, past, if (text.isEmpty()) emptyList() else withContext(Dispatchers.Default) { LocalFoods.search(text) }, emptyList())
+    }
+
+    /** Shows what the phone has at once, and adds products when they arrive. */
+    private fun findByName(text: String) {
+        searchText = text
+        searchJob?.cancel()
+        // Opened now, not when results arrive, because by then a food may have been picked.
+        if (overlay != Overlay.Search) { search = null; overlay = Overlay.Search }
+        searchJob = viewModelScope.launch {
+            val first = onPhone(text).copy(asked = true, loading = true)
+            search = first
+            val products = withContext(Dispatchers.IO) { runCatching { database.search(text) } }
+            search = first.copy(products = products.getOrDefault(emptyList()), problem = products.exceptionOrNull()?.let { it.message ?: "Something went wrong. Try again." }, loading = false)
+        }
     }
 
     fun searchWeb() {
@@ -148,7 +175,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         run("Searching the web") {
             val found = viaServer { product(s.text) } ?: return@run
             if (found.isEmpty()) message = "The web search found no published nutrition for that."
-            search = s.copy(products = found + s.products, webSearched = true)
+            if (search?.text == s.text) search = search!!.copy(products = found + search!!.products, webSearched = true)
         }
     }
 
@@ -183,15 +210,26 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun onLabelPhoto(photo: Bitmap) {
+    fun onPhoto(photo: Bitmap) {
         overlay = null
-        run("Reading label") {
+        run("Reading the photo") {
+            var problem: String? = null
             if (hasServer) {
                 val jpeg = withContext(Dispatchers.Default) { photo.jpegBase64() }
-                viaServer { listOfNotNull(readLabel(jpeg)) }?.let { return@run review(it, "I couldn't find a nutrition label in that photo. Try again, closer and flat on.") }
+                try {
+                    val found = withContext(Dispatchers.IO) { server.readPhoto(jpeg) }
+                    return@run review(found, "I couldn't see any food or nutrition label in that photo. Try again, closer and with more light.")
+                } catch (e: ServerDownException) { problem = "Your server didn't answer." }
+                catch (e: LookupException) { problem = e.message }
             }
+            // The phone can still read a nutrition label by itself.
             val r = LabelParser.parse(LabelParser.rows(readText(photo)))
-            if (r.missing.size >= 3) { message = "I couldn't read that label. Try again with more light, closer and flat on."; return@run }
+            if (r.missing.size >= 3) {
+                message = if (problem != null) "$problem Without it, only nutrition labels can be read, and I couldn't find one in that photo."
+                    else if (!hasServer) "I couldn't find a nutrition label in that photo. To get nutrition from pictures of food, sign in to your home server under Goals."
+                    else "I couldn't read that label. Try again with more light, closer and flat on."
+                return@run
+            }
             val note = if (r.missing.isNotEmpty()) "Couldn't read ${r.missing.joinToString()}. Fill that in from the label." else r.warning
             review(listOf(Food("", r.serving, r.macros, source = "Label photo", note = note)), "")
         }
@@ -269,8 +307,29 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             if (web && online == null) return@run
             // The server may hold newer menus than the phone, but either can answer.
             val menu = online?.ifEmpty { null } ?: if (web) emptyList() else withContext(Dispatchers.Default) { LocalFoods.restaurant(name) }
-            restaurant = RestaurantState(name.trim(), safe, MenuRanker.rank(menu, safe), web)
+            restaurant = RestaurantState(name.trim(), MenuRanker.rank(menu, safe), web)
         }
+    }
+
+    /** Finds dishes on a menu whether or not they fit. A blank [dish] shows the whole menu. */
+    fun findDishes(name: String, dish: String) = run("Checking the menu") {
+        val online = viaServer { dishes(name, dish) }
+        val menu = online?.ifEmpty { null } ?: withContext(Dispatchers.Default) { LocalFoods.restaurant(name) }
+        show(name.trim(), withContext(Dispatchers.Default) { if (online.isNullOrEmpty()) LocalFoods.matching(menu, dish) else menu }, dish.trim())
+    }
+
+    private fun show(name: String, menu: List<Food>, dish: String) {
+        val left = remaining
+        restaurant = RestaurantState(name, menu.map { MenuRanker.judge(it, left ?: Macros()) }, dish = dish, canJudge = left != null)
+    }
+
+    /** The server finds the menu and nutrition on a restaurant's website, and checks it for changes from then on. */
+    fun addWebsite(name: String, link: String) = run("Reading the website. This can take a few minutes") {
+        try {
+            val reply = withContext(Dispatchers.IO) { server.addWebsite(name.trim(), link.trim()) }
+            show(reply.name ?: name.trim(), reply.foods, "")
+            message = "Saved ${reply.foods.size} dishes from ${restaurant!!.name}. Your server checks its website for changes every day."
+        } catch (e: ServerDownException) { message = "Your server didn't answer in time. It may still be reading, so look the restaurant up in a few minutes." }
     }
 
     // ---- Plumbing ----

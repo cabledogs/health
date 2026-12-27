@@ -79,7 +79,7 @@ fun TodayScreen(m: AppModel) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AddButton("Search", Icons.Default.Search, Modifier.weight(1f)) { m.openSearch() }
             AddButton("Barcode", Icons.Default.QrCodeScanner, Modifier.weight(1f)) { m.overlay = Overlay.Scan(ScanMode.BARCODE) }
-            AddButton("Label", Icons.Default.PhotoCamera, Modifier.weight(1f)) { m.overlay = Overlay.Scan(ScanMode.LABEL) }
+            AddButton("Photo", Icons.Default.PhotoCamera, Modifier.weight(1f)) { m.overlay = Overlay.Scan(ScanMode.PHOTO) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AddButton("Recipe", Icons.AutoMirrored.Filled.MenuBook, Modifier.weight(1f)) { m.overlay = Overlay.RecipeInput }
@@ -135,21 +135,24 @@ fun RecipeScreen(m: AppModel) {
 @Composable
 fun SearchScreen(m: AppModel) {
     val s = m.search
-    var text by remember(s?.text) { mutableStateOf(s?.text.orEmpty()) }
+    val text = m.searchText
     Page("Search foods") {
-        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Food or brand") }, placeholder = { Text("Olé Xtreme Wellness") }, singleLine = true,
+        OutlinedTextField(text, m::typeSearch, Modifier.fillMaxWidth(), label = { Text("Food or brand") }, placeholder = { Text("Olé Xtreme Wellness") }, singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { m.searchFor(text) }),
             trailingIcon = { IconButton({ m.searchFor(text) }, enabled = text.isNotBlank()) { Icon(Icons.Default.Search, "Search") } })
         if (s == null || s.text.isEmpty()) {
-            Muted("Finds everyday foods and packaged products by name.")
+            Muted("Everyday foods show as you type. Tap search for packaged products.")
             Results("Logged before", s?.past.orEmpty(), m)
         } else {
-            if (s.past.isEmpty() && s.common.isEmpty() && s.products.isEmpty() && s.problem == null) Text("Nothing found for \"${s.text}\". Try fewer words, or scan the barcode.")
+            if (s.asked && !s.loading && s.past.isEmpty() && s.common.isEmpty() && s.products.isEmpty() && s.problem == null) Text("Nothing found for \"${s.text}\". Try fewer words, or scan the barcode.")
             s.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Results("Logged before", s.past, m)
-            Results("Products", s.products, m)
+            // Products go below while loading, so nothing moves under a finger when they arrive.
             Results("Everyday foods", s.common, m)
-            if (m.hasServer && !s.webSearched) OutlinedButton(m::searchWeb, Modifier.fillMaxWidth()) { Text("Not here? Search the web") }
+            if (s.loading) { LinearProgressIndicator(Modifier.fillMaxWidth()); Muted("Looking for products") }
+            Results("Products", s.products, m)
+            if (!s.asked) OutlinedButton({ m.searchFor(text) }, Modifier.fillMaxWidth()) { Text("Search packaged products") }
+            if (m.hasServer && s.asked && !s.loading && !s.webSearched) OutlinedButton(m::searchWeb, Modifier.fillMaxWidth()) { Text("Not here? Search the web") }
         }
         TextButton({ m.overlay = null }) { Text("Back") }
     }
@@ -223,46 +226,78 @@ private fun Double.show2() = if (this == Math.rint(this)) toLong().toString() el
 @Composable
 fun EatOutScreen(m: AppModel) {
     var name by rememberSaveable { mutableStateOf(m.restaurant?.name.orEmpty()) }
+    var dish by rememberSaveable { mutableStateOf(m.restaurant?.dish.orEmpty()) }
+    var lookUp by rememberSaveable { mutableStateOf(m.restaurant?.dish != null) }
     var share by rememberSaveable { mutableStateOf(1.0) }
+    val go = { if (name.isNotBlank()) { if (lookUp) m.findDishes(name, dish) else m.findMeals(name, share) } }
     Page("Eat out") {
-        Muted("Finds meals that fit what you have left today. " + if (m.hasServer) "Your server looks up over 300 chains and the local places it follows." else "Knows over 50 US chains. Your home server knows over 300.")
+        Muted(if (m.hasServer) "Your server looks up over 300 chains and the restaurants it follows." else "Knows over 50 US chains. Your home server knows over 300.")
+        Choices(listOf(false, true), lookUp, { if (it) "Look up a dish" else "Meals that fit" }) { lookUp = it }
         OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Restaurant") }, singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { if (name.isNotBlank()) m.findMeals(name, share) }))
-        Text("How much of today's calories can this meal use?")
-        Choices(listOf(1.0, 0.5, 1.0 / 3), share, { when (it) { 1.0 -> "All that's left"; 0.5 -> "Half"; else -> "A third" } }) { share = it }
-        m.remaining?.let { r ->
-            val b = r * share
-            Muted("Budget: ${b.kcal.coerceAtLeast(0.0).toInt()} cal, ${b.carbs.coerceAtLeast(0.0).toInt()} g carbs, ${b.fat.coerceAtLeast(0.0).toInt()} g fat")
+            keyboardOptions = KeyboardOptions(imeAction = if (lookUp) ImeAction.Next else ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { go() }))
+        if (lookUp) {
+            OutlinedTextField(dish, { dish = it }, Modifier.fillMaxWidth(), label = { Text("Dish (leave empty for the whole menu)") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { go() }))
+        } else {
+            Text("How much of today's calories can this meal use?")
+            Choices(listOf(1.0, 0.5, 1.0 / 3), share, { when (it) { 1.0 -> "All that's left"; 0.5 -> "Half"; else -> "A third" } }) { share = it }
+            m.remaining?.let { r ->
+                val b = r * share
+                Muted("Budget: ${b.kcal.coerceAtLeast(0.0).toInt()} cal, ${b.carbs.coerceAtLeast(0.0).toInt()} g carbs, ${b.fat.coerceAtLeast(0.0).toInt()} g fat")
+            }
         }
-        Button({ m.findMeals(name, share) }, Modifier.fillMaxWidth(), enabled = name.isNotBlank()) { Text("Find meals that fit") }
+        Button({ go() }, Modifier.fillMaxWidth(), enabled = name.isNotBlank()) { Text(if (lookUp) "Look it up" else "Find meals that fit") }
 
         m.restaurant?.let { r ->
             Heading(r.name)
-            if (r.results.isEmpty()) Text(if (r.fromWeb) "No menu found. Check the spelling or add the city." else "That restaurant isn't on file. What kind of food do they serve?")
-            else if (r.results.none { it.fits }) Text("Nothing here fits that budget. These are the closest.")
-            if (r.results.isEmpty() && !r.fromWeb) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                for (kind in listOf("Mexican", "Chinese", "Italian", "American")) AssistChip({ m.findMeals("${r.name} $kind", share) }, { Text(kind) })
+            val unknown = r.results.isEmpty() && !r.fromWeb && r.dish.isNullOrEmpty()
+            when {
+                unknown -> Text("That restaurant isn't on file. What kind of food do they serve?")
+                r.results.isEmpty() && r.fromWeb -> Text("No menu found. Check the spelling or add the city.")
+                r.results.isEmpty() -> Text("Nothing called \"${r.dish}\" was found there. Try one word, or leave the dish empty for the whole menu.")
+                r.dish == null && r.results.none { it.fits } -> Text("Nothing here fits that budget. These are the closest.")
+            }
+            if (unknown) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                for (kind in listOf("Mexican", "Chinese", "Italian", "American")) AssistChip({ "${r.name} $kind".let { if (r.dish != null) m.findDishes(it, "") else m.findMeals(it, share) } }, { Text(kind) })
             }
             val links = LocalUriHandler.current
             if (r.results.any { it.food.source == "HealthyFastFood" }) TextButton({ links.openUri("https://healthyfastfood.org") }) { Text("Nutrition data: HealthyFastFood") }
-            r.results.forEachIndexed { i, s ->
+            if (r.results.size > MOST_DISHES) Muted("Showing $MOST_DISHES of ${r.results.size} dishes. Type a dish above to find others.")
+            else if (r.dish == "" && r.results.any { it.food.source == "HealthyFastFood" }) Muted("This is only part of the menu. Type a dish above to search all of it.")
+            r.results.take(MOST_DISHES).forEachIndexed { i, s ->
                 if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Column {
                     FoodRow(s.food.name, s.food.serving, s.food.total)
                     s.food.note?.let { Muted(it) }
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                        Text(if (s.fits) "Fits your budget" else "Over on ${s.over.joinToString(" and ")}", style = MaterialTheme.typography.labelLarge,
+                        Text(when { !r.canJudge -> ""; s.fits && r.dish != null -> "Fits what's left today"; s.fits -> "Fits your budget"; else -> "Over on ${s.over.joinToString(" and ")}" }, style = MaterialTheme.typography.labelLarge,
                             color = if (s.fits) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
                         TextButton({ m.open(s.food) }) { Text("Add") }
                     }
                 }
             }
-            if (m.hasServer && !r.fromWeb) {
+            if (m.hasServer && !r.fromWeb && r.dish == null) {
                 OutlinedButton({ m.findMeals(r.name, share, web = true) }, Modifier.fillMaxWidth()) { Text("Search the web with Gemini") }
                 Muted("Works for any restaurant, but probably needs billing turned on for your Gemini key.")
             }
         }
+        HorizontalDivider()
+        AddWebsite(m, name)
     }
+}
+
+private const val MOST_DISHES = 60
+
+@Composable
+private fun AddWebsite(m: AppModel, name: String) {
+    var site by rememberSaveable { mutableStateOf("") }
+    Heading("Add a restaurant's website")
+    if (!m.hasServer) { Muted("Your home server reads the website, so sign in to it under Goals first."); return }
+    Muted("Your server finds the menu and nutrition on it. Where the restaurant doesn't publish nutrition, Gemini estimates it.")
+    OutlinedTextField(site, { site = it }, Modifier.fillMaxWidth(), label = { Text("Website") }, placeholder = { Text("pinchersusa.com") }, singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done))
+    Muted(if (name.isBlank()) "It's saved under the website's own name, or the one you type in Restaurant above." else "It's saved as \"${name.trim()}\", from Restaurant above.")
+    Button({ m.addWebsite(name, site) }, Modifier.fillMaxWidth(), enabled = site.isNotBlank()) { Text("Get its menu") }
 }
 
 // ---- Exercise ----
@@ -434,14 +469,14 @@ private fun HomeServer(m: AppModel) {
     Heading("Home server")
     if (m.hasServer) {
         Text("Signed in as ${m.serverUser} at ${m.serverAddress.removeSuffix(":443")}")
-        Muted("Your server sends what you say, label photos and restaurant searches to Google Gemini using your key.")
+        Muted("Your server sends what you say, photos of food and labels, and restaurant searches to Google Gemini using your key.")
         OutlinedButton(m::signOut) { Text("Sign out") }
         return
     }
     var address by remember { mutableStateOf(m.serverAddress.removeSuffix(":443").ifBlank { "health.hurm.cloud" }) }
     var user by remember { mutableStateOf(m.serverUser) }
     var password by remember { mutableStateOf("") }
-    Muted("Your server reads label photos, understands free-form descriptions and searches the web for foods and restaurant menus. It sends those to Google Gemini using your key. Without it, the app uses the data on your phone and Open Food Facts.")
+    Muted("Your server works out nutrition from photos of food and labels, understands free-form descriptions and searches the web for foods and restaurant menus. It sends those to Google Gemini using your key. Without it, the app uses the data on your phone and Open Food Facts.")
     OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), label = { Text("Server address") }, singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
     OutlinedTextField(user, { user = it }, Modifier.fillMaxWidth(), label = { Text("Username") }, singleLine = true,

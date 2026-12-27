@@ -5,6 +5,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 private val json = Json { ignoreUnknownKeys = true }
 
@@ -19,7 +21,8 @@ class FoodDatabase(
     private val http: OkHttpClient,
     private val offBase: String = "https://world.openfoodfacts.org",
     private val usdaBase: String = "https://api.nal.usda.gov",
-    private val retryMillis: Long = 1500,
+    private val retryMillis: Long = 700,
+    private val patienceMillis: Long = 1500,
 ) {
     // ---- Barcodes ----
 
@@ -43,21 +46,42 @@ class FoodDatabase(
         return body["product"].obj()?.let { product(it, "Product $code") }
     }
 
+    private val recent = object : LinkedHashMap<String, List<Food>>(16, .75f, true) { override fun removeEldestEntry(eldest: Map.Entry<String, List<Food>>) = size > 50 }
+
     /**
-     * Products whose name or brand matches, in the database's order. Open Food Facts often answers a search with a brief 503,
-     * so it gets two more tries before USDA is asked instead.
+     * Products whose name or brand matches, in the database's order. Open Food Facts is asked first and can be slow or answer with
+     * a brief 503, so USDA is asked as well as soon as it falters, and the first one with an answer wins.
      */
     fun search(text: String): List<Food> {
-        var problem: LookupException? = null
-        for (attempt in 0..2) {
-            try { searchOpenFoodFacts(text).let { if (it.isNotEmpty()) return it }; problem = null; break }
-            catch (e: BusyException) { problem = e; if (attempt < 2) Thread.sleep(retryMillis) }
-            catch (e: LookupException) { problem = e; break }
+        val key = text.trim().lowercase()
+        synchronized(recent) { recent[key] }?.let { return it }
+        val events = LinkedBlockingQueue<Event>()
+        background {
+            for (attempt in 0..2) {
+                try { events += Event(true, searchOpenFoodFacts(text)); return@background }
+                catch (e: BusyException) { if (attempt == 2) events += Event(true, problem = e) else { events += Event(false); Thread.sleep(retryMillis) } }
+                catch (e: Exception) { events += Event(true, problem = e); return@background }
+            }
         }
-        val usda = runCatching { search(text.trim().unaccented(), "Branded", 25, allWords = true).map(::branded) }.getOrDefault(emptyList())
-        if (usda.isEmpty() && problem != null) throw problem
-        return usda.distinctBy { Triple(it.name.squash(), it.serving, it.perServing) }
+        var running = 1; var asked = false; var problem: Exception? = null
+        while (running > 0) {
+            val e = if (asked) events.take() else events.poll(patienceMillis, TimeUnit.MILLISECONDS)
+            if (e != null && e.last) { running--; if (e.problem != null) problem = problem ?: e.problem }
+            if (e != null && e.foods.isNotEmpty()) { synchronized(recent) { recent[key] = e.foods }; return e.foods }
+            if (!asked) {
+                asked = true; running++
+                background {
+                    // USDA only adds to the first answer, so its own problems aren't reported.
+                    events += Event(true, runCatching { search(text.trim().unaccented(), "Branded", 25, allWords = true).map(::branded).distinctBy { Triple(it.name.squash(), it.serving, it.perServing) } }.getOrDefault(emptyList()))
+                }
+            }
+        }
+        problem?.let { throw it as? LookupException ?: LookupException("The food database had a problem. Try again shortly.", it) }
+        return emptyList()
     }
+
+    private class Event(val last: Boolean, val foods: List<Food> = emptyList(), val problem: Exception? = null)
+    private fun background(work: () -> Unit) { Thread(work).apply { isDaemon = true }.start() }
 
     private class BusyException(message: String) : LookupException(message)
 

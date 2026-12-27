@@ -5,19 +5,21 @@ import kotlin.math.max
 data class Suggestion(val food: Food, val fits: Boolean, val over: List<String>)
 
 object MenuRanker {
+    fun judge(food: Food, budget: Macros): Suggestion {
+        val t = food.total
+        val over = buildList {
+            if (t.kcal > budget.kcal * 1.03) add("calories")
+            if (t.carbs > budget.carbs * 1.05) add("carbs")
+            if (t.fat > budget.fat * 1.05) add("fat")
+        }
+        return Suggestion(food, over.isEmpty(), over)
+    }
+
     /** Best matches first. Whether something fits is worked out here, never taken from the data source. */
     fun rank(menu: List<Food>, budget: Macros, limit: Int = 12): List<Suggestion> = menu
         .filter { it.total.kcal >= 80 }
         .distinctBy { it.name to it.serving }
-        .map { f ->
-            val t = f.total
-            val over = buildList {
-                if (t.kcal > budget.kcal * 1.03) add("calories")
-                if (t.carbs > budget.carbs * 1.05) add("carbs")
-                if (t.fat > budget.fat * 1.05) add("fat")
-            }
-            Suggestion(f, over.isEmpty(), over) to score(t, budget)
-        }
+        .map { judge(it, budget) to score(it.total, budget) }
         .sortedWith(compareByDescending<Pair<Suggestion, Double>> { it.first.fits }.thenByDescending { it.second })
         .take(limit).map { it.first }
 

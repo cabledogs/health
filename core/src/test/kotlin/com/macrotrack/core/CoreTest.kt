@@ -135,17 +135,29 @@ class CoreTest {
         }
         val product = """{"products":[{"product_name":"Wrap",$n}]}"""
         val usda = """{"foods":[{"description":"WRAP, HIGH FIBER","brandName":"XTREME","servingSize":45,"servingSizeUnit":"g","foodNutrients":[{"nutrientId":1008,"value":133}]}]}"""
-        fun answers(vararg a: Pair<Int, String>) = MockWebServer().use { s ->
-            a.forEach { s.enqueue(MockResponse().setResponseCode(it.first).setBody(it.second)) }; s.start()
-            val u = s.url("/").toString().trimEnd('/')
-            runCatching { FoodDatabase(OkHttpClient(), u, u, retryMillis = 0).search("Olé wrap") }.also { assertEquals(a.size, s.requestCount) }
+        var usdaAsked = 0
+        fun answers(other: Pair<Int, String>, vararg off: Pair<Int, String>, slow: Long = 0) = MockWebServer().use { s ->
+            val left = off.toMutableList(); usdaAsked = 0
+            s.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest) = synchronized(left) { if ("fdc" in request.path!!) { usdaAsked++; other } else left.removeAt(0) }
+                    .let { MockResponse().setResponseCode(it.first).setBody(it.second).apply { if ("fdc" !in request.path!!) setHeadersDelay(slow, java.util.concurrent.TimeUnit.MILLISECONDS) } }
+            }
+            s.start(); val u = s.url("/").toString().trimEnd('/')
+            val d = FoodDatabase(OkHttpClient(), u, u, retryMillis = 0, patienceMillis = 400)
+            runCatching { d.search("Olé wrap").also { if (it.isNotEmpty()) { val n = s.requestCount; assertEquals(it, d.search(" olé WRAP")); if (slow == 0L && off.size == 1) assertEquals(n, s.requestCount) } } }
         }
-        // A brief 503 is retried; when it lasts, or nothing matches, USDA is asked.
-        assertEquals("Wrap", answers(503 to "", 200 to product).getOrThrow().single().name)
-        assertEquals("USDA", answers(503 to "", 503 to "", 503 to "", 200 to usda).getOrThrow().single().source)
-        assertEquals("USDA", answers(200 to """{"products":[]}""", 200 to usda).getOrThrow().single().source)
-        assertTrue("busy" in answers(503 to "", 503 to "", 503 to "", 429 to "").exceptionOrNull()!!.message!!)
-        assertEquals(0, answers(200 to """{"products":[]}""", 429 to "").getOrThrow().size)
+        // USDA isn't asked while Open Food Facts answers. A brief 503 is retried; when it lasts, is slow, or nothing matches, USDA fills in.
+        assertEquals("Wrap", answers(200 to usda, 200 to product).getOrThrow().single().name); assertEquals(0, usdaAsked)
+        assertEquals("Wrap", answers(429 to "", 503 to "", 200 to product).getOrThrow().single().name)
+        assertEquals("USDA", answers(200 to usda, 503 to "", 503 to "", 503 to "").getOrThrow().single().source)
+        assertEquals("USDA", answers(200 to usda, 200 to """{"products":[]}""").getOrThrow().single().source)
+        assertEquals("USDA", answers(200 to usda, 200 to product, slow = 3000).getOrThrow().single().source)
+        assertTrue("busy" in answers(429 to "", 503 to "", 503 to "", 503 to "").exceptionOrNull()!!.message!!)
+        assertEquals(0, answers(429 to "", 200 to """{"products":[]}""").getOrThrow().size)
+        fun sure(s: String) = MealParser.parse(s).map { LocalFoods.sure(it) }
+        assertTrue(sure("two eggs and a slice of toast").let { it.size == 2 && it.all { f -> f != null } })
+        assertTrue(null in sure("a chobani yogurt")); assertTrue(null in sure("skyline coney"))
+        assertEquals(2, LocalFoods.matching(listOf("Cheese Coney", "Coneys, plain", "3-Way").map { Food(it, "1", Macros(), source = "t") }, "coney").size)
         assertTrue(LocalFoods.search("Olé Xtreme").isEmpty())
         assertTrue(LocalFoods.search("banana").first().name.startsWith("Banana"))
         assertTrue(LocalFoods.search("chicken soup").let { r -> r.isNotEmpty() && r.all { "chicken" in it.name.lowercase() } })
@@ -181,7 +193,7 @@ class CoreTest {
     @Test fun geminiAnswers() {
         val foods = """{"foods":[{"name":"Bowl","serving":"1 bowl","note":"Published nutrition","quantity":1,"kcal":500,"carbs_g":40,"fat_g":15,"protein_g":45}]}"""
         server(gemini(foods)) { s, u ->
-            assertEquals(500.0, GeminiClient(OkHttpClient(), "k", base = u).readLabel("QUJD")!!.perServing.kcal)
+            assertEquals(500.0, GeminiClient(OkHttpClient(), "k", base = u).readPhoto("QUJD").single().perServing.kcal)
             val r = s.takeRequest(); val b = Json.parseToJsonElement(r.body.readUtf8()).jsonObject
             assertEquals("/v1beta/models/gemini-3.8-flash:generateContent", r.path); assertEquals("k", r.getHeader("x-goog-api-key"))
             assertTrue("inlineData" in b["contents"].toString()); assertNull(b["tools"])

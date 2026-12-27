@@ -35,7 +35,7 @@ class AppTest {
             File("build/screens/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
-    private fun waitFor(text: String) = rule.waitUntil(5000) { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitFor(text: String) = rule.waitUntil(5000) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50)); rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
 
     @Test fun mainFlow() {
         val m = AppModel(RuntimeEnvironment.getApplication() as Application)
@@ -104,6 +104,13 @@ class AppTest {
         shot("6b-unknown")
         rule.onNodeWithText("Mexican").performScrollTo().performClick()
         waitFor("Corner Spot Mexican")
+        rule.onNodeWithText("Look up a dish").performScrollTo().performClick()
+        rule.onNodeWithText("Restaurant").performScrollTo().performTextReplacement("Skyline")
+        rule.onNodeWithText("Dish", substring = true).performTextInput("coney")
+        rule.onNodeWithText("Look it up").performScrollTo().performClick()
+        waitFor("Cheese Coney")
+        assertTrue(m.restaurant!!.results.all { "coney" in it.food.name.lowercase() })
+        shot("6c-dish")
         rule.runOnIdle { m.tab = Tab.TODAY; m.lookUp("two eggs and a slice of toast") }
         waitFor("Check and add")
         assertEquals(2, m.drafts.size)
@@ -117,6 +124,7 @@ class AppTest {
         shot("10-today")
         rule.onNodeWithText("Search").performScrollTo().performClick()
         rule.onNodeWithText("Food or brand").performTextInput("banana")
+        waitFor("Banana, raw") // Before search is tapped.
         rule.onNodeWithContentDescription("Search").performClick()
         rule.waitUntil(30000) { rule.onAllNodesWithText("Everyday foods").fetchSemanticsNodes().isNotEmpty() }
         shot("8-search")

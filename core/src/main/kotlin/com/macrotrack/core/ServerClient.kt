@@ -19,8 +19,9 @@ import javax.net.ssl.SSLException
 @Serializable data class ProductRequest(val name: String)
 @Serializable data class RecipeRequest(val text: String)
 @Serializable data class LabelRequest(val jpegBase64: String)
-@Serializable data class RestaurantRequest(val name: String, val budget: Macros, val web: Boolean = false)
-@Serializable data class ServerReply(val foods: List<Food> = emptyList(), val error: String? = null, val token: String? = null)
+@Serializable data class RestaurantRequest(val name: String, val budget: Macros, val web: Boolean = false, val find: String? = null)
+@Serializable data class WebsiteRequest(val name: String, val link: String)
+@Serializable data class ServerReply(val foods: List<Food> = emptyList(), val error: String? = null, val token: String? = null, val name: String? = null)
 
 /** The home server couldn't be reached at all, so the phone's own data should be used. */
 class ServerDownException(cause: Throwable? = null) : Exception("Your server didn't answer.", cause)
@@ -28,16 +29,23 @@ class ServerDownException(cause: Throwable? = null) : Exception("Your server did
 /** [token] comes from [login]. The password itself is never kept. */
 class ServerClient(http: OkHttpClient, private val address: () -> String, private val token: () -> String) {
     private val http = http.newBuilder().readTimeout(6, TimeUnit.MINUTES).build()
+    private val photoHttp = http.newBuilder().writeTimeout(30, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).callTimeout(75, TimeUnit.SECONDS).build()
 
     fun logout() { call("v1/logout", "{}") }
     fun describeMeal(text: String) = call("v1/meal", json.encodeToString(MealRequest.serializer(), MealRequest(text))).foods
     fun product(name: String) = call("v1/product", json.encodeToString(ProductRequest.serializer(), ProductRequest(name))).foods
     fun recipe(text: String) = call("v1/recipe", json.encodeToString(RecipeRequest.serializer(), RecipeRequest(text))).foods
-    fun readLabel(jpegBase64: String) = call("v1/label", json.encodeToString(LabelRequest.serializer(), LabelRequest(jpegBase64))).foods.firstOrNull()
+    /** Falls back to the phone sooner than other requests, since it can read labels itself. */
+    fun readPhoto(jpegBase64: String) = call("v1/label", json.encodeToString(LabelRequest.serializer(), LabelRequest(jpegBase64)), photoHttp).foods
     /** Uses the menus saved on the server, or searches the web when [web] is set. */
     fun restaurant(name: String, budget: Macros, web: Boolean) = call("v1/restaurant", json.encodeToString(RestaurantRequest.serializer(), RestaurantRequest(name, budget, web))).foods
 
-    private fun call(path: String, body: String): ServerReply {
+    /** Dishes on a restaurant's menu that match [dish], whether or not they fit. A blank one asks for the whole menu. */
+    fun dishes(name: String, dish: String) = call("v1/restaurant", json.encodeToString(RestaurantRequest.serializer(), RestaurantRequest(name, Macros(), find = dish))).foods
+    /** Has the server read a restaurant's website and keep following it. The reply has the name it was saved under. */
+    fun addWebsite(name: String, link: String) = call("v1/restaurant/add", json.encodeToString(WebsiteRequest.serializer(), WebsiteRequest(name, link)))
+
+    private fun call(path: String, body: String, http: OkHttpClient = this.http): ServerReply {
         val url = parseAddress(address()) ?: throw LookupException("The server address in Goals isn't valid.")
         val request = Request.Builder().url(url.newBuilder().addPathSegments(path).build())
             .header("Authorization", "Bearer ${token()}").post(body.toRequestBody("application/json".toMediaType())).build()

@@ -1,6 +1,6 @@
 # MacroTrack home server
 
-Does the AI work for the app: reads label photos, understands spoken meals, and searches the web for foods and restaurant menus.
+Does the AI work for the app: works out nutrition from photos of food and labels, understands spoken meals, and searches the web for foods and restaurant menus.
 Your Gemini API key stays here and never goes on the phone.
 
 It is one Docker container that uses only port 1987, so it won't clash with other containers.
@@ -80,17 +80,22 @@ The app needs a trusted HTTPS certificate, which Nginx Proxy Manager provides, s
 
 ## Restaurant menus
 
-Restaurant answers don't use Gemini or count toward `DAILY_LIMIT`:
+Looking up restaurants doesn't use Gemini or count toward `DAILY_LIMIT`:
 
 - **Over 300 chains**, sit-down ones included, are looked up live at [HealthyFastFood](https://healthyfastfood.org), so new items show up when it adds them. Its free plan
   is for personal use and doesn't allow copying whole menus, so nothing is kept past the day. Without a key it answers 30 requests a day, and after that the saved menus are used.
   A free key from https://healthyfastfood.org/profile#api-key raises that to 500: put `HFF_API_KEY=...` in `.env` or `key.env` and recreate the container.
 - **Saved menus** for over 50 chains, plus Skyline Chili, Gold Star Chili and Frisch's Big Boy (whose numbers are from 2018 or earlier).
-- **Local places** read from their own websites: Pinchers, Doc Ford's, El Nopal and Montgomery Inn to begin with.
+- **Local places** read from their own websites: Pinchers, Doc Ford's, El Nopal, Valle Escondido and Montgomery Inn to begin with.
 
 Once a day, and when it first starts, the server refreshes the list of chains and the saved menus, and opens each local place's menu page. When a page has changed, Gemini
-reads it again. Anything that fails is retried hourly, up to four times. New dishes are marked "New on the menu" in the app for 30 days and listed in `docker logs macrotrack-server`.
-These restaurants don't publish nutrition, so their numbers are Gemini's estimates. If a page can't be read, the last menu is kept.
+reads it again. For places added by website, that covers the menu and nutrition pages found there. Anything that fails is retried hourly, up to four times. New dishes are marked "New on the menu" in the app for 30 days and listed in `docker logs macrotrack-server`.
+The starting five don't publish nutrition, so their numbers are Gemini's estimates. Published numbers are used where a restaurant has them, and the app says which is which. If a page can't be read, the last menu is kept.
+
+To add a restaurant from the app, open Eat out and enter its website. The server looks through the site for nutrition and menu pages, PDFs included, and follows the
+restaurant from then on. Each reading counts as one AI request toward `DAILY_LIMIT`. Links to devices on your home network are refused.
+
+From the Unraid terminal:
 
 ```bash
 docker exec macrotrack-server menu list
@@ -99,17 +104,17 @@ docker exec macrotrack-server menu list
 docker exec macrotrack-server menu add "Restaurant name" https://their-site.example/menu
 ```
 
-`menu remove "Restaurant name"` stops following a place, and `menu check` checks now.
+`menu remove "Restaurant name"` stops following a place, including ones added in the app, and `menu check` checks now.
 
 Some sites don't let servers read them; `menu list` shows that as a problem. For those, make a folder named after the restaurant inside `menus` in the data folder
-(`/mnt/user/appdata/macrotrack/data/menus/Valle Escondido` on Unraid), put photos or a PDF of the menu in it, and run `menu check`.
+(`/mnt/user/appdata/macrotrack/data/menus/Restaurant name` on Unraid), put photos or a PDF of the menu in it, and run `menu check`.
 
 **Cost and privacy.** Get a key at https://aistudio.google.com/apikey. API use is billed separately from the
 Gemini app, but Google AI Pro and Ultra (not Plus) include monthly API credits: https://aistudio.google.com/docs/google-ai-plans explains how to
 claim them. See https://ai.google.dev/gemini-api/docs/pricing for free limits and prices. On the free tier, Google may use what you send,
-label photos included, to improve its products. `DAILY_LIMIT` caps requests per day. This server stores no meals or photos.
+photos included, to improve its products. `DAILY_LIMIT` caps requests per day. This server stores no meals or photos.
 
-**Web search.** Google appears to leave web search out of the free API tier for this model. Without billing, label photos and spoken meals still work,
+**Web search.** Google appears to leave web search out of the free API tier for this model. Without billing, photos and spoken meals still work,
 restaurants work as described under [Restaurant menus](#restaurant-menus), and the "Search the web" buttons show an error.
 
 **Recipes.** The phone opens recipe links itself and uses the nutrition the page publishes. Pasted recipes, and pages without nutrition,

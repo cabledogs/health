@@ -47,7 +47,7 @@ class ServerTest {
         listOf("Eggs", "Soup", "Bowl", "Wrap").forEach { google.enqueue(answer(it)) }
         val c = client(login().token)
         assertEquals("Eggs", c.describeMeal("eggs").single().name)
-        assertEquals("Soup", c.readLabel("QUJD")!!.name)
+        assertEquals("Soup", c.readPhoto("QUJD").single().name)
         assertEquals(45.0, c.restaurant("Chipotle", Macros(600.0, 50.0, 20.0, 40.0), web = true).single().perServing.protein)
         assertEquals("Wrap", c.product("Olé Xtreme").single().name)
         google.takeRequest()
@@ -211,5 +211,45 @@ class ServerTest {
         follow("Router" to "/"); serve(); pages["/"] = page("a", "b", "c")
         Menus(folder, OkHttpClient(), gemini, null, site, "$site/list.csv", { day }, 0).run { check(); assertTrue("home network" in state.places["Router"]!!.problem!!) }
         assertEquals(0, web.requestCount); assertEquals(0, google.requestCount)
+    }
+
+    @Test fun websites() {
+        serve(); follow()
+        pages["/"] = """<html><head><meta property="og:site_name" content="Joe&#39;s Shack"></head><a href="/about">About</a><a href="/our-menu"><b>Menu</b></a><a href="/wine-menu">Wine</a><a href="/files/facts.jpg">Nutrition</a></html>"""
+        pages["/our-menu"] = page("Grouper", "Shrimp", "Crab cakes"); pages["/files/facts.jpg"] = ByteArray(100) { 7 }; pages["/wine-menu"] = page("Merlot")
+        google.enqueue(menuAnswer("Grouper", "Shrimp", "Crab cakes"))
+        val c = client(login().token)
+        val r = c.addWebsite("", "$site/")
+        assertEquals("Joe's Shack", r.name); assertEquals(3, r.foods.size)
+        val sent = google.takeRequest().body.readUtf8()
+        assertTrue("Crab cakes" in sent && "image/jpeg" in sent && "Merlot" !in sent)
+        // It answers lookups, is followed from then on, and isn't read again while nothing changes.
+        assertEquals(listOf("Crab cakes"), c.dishes("joes shack", "crab").map { it.name }); assertEquals(3, c.dishes("Joe's Shack", "").size); assertEquals(0, c.dishes("Joe's Shack", "pizza").size)
+        assertEquals("$site/", menus.sources()["Joe's Shack"])
+        menus.check(); c.addWebsite("JOE'S SHACK", "$site/"); assertEquals(1, google.requestCount); assertEquals(1, menus.state.places.size)
+        // Failures say why and save nothing.
+        pages["/empty"] = "<p>Hello</p>"
+        for ((link, why) in listOf("$site/none" to "403", "$site/empty" to "no menu")) assertTrue(why in assertFailsWith<LookupException> { c.addWebsite("Other", link) }.message!!, link)
+        assertEquals(setOf("Joe's Shack"), menus.state.places.keys)
+        assertFailsWith<LookupException> { client("made-up").addWebsite("X", "$site/") }
+        val guarded = Menus(folder, OkHttpClient(), gemini)
+        for (l in listOf("nonsense", "", "ftp://a.com")) assertTrue("doesn't look right" in assertFailsWith<LookupException> { guarded.follow("X", l) }.message!!)
+        for (l in listOf("https://127.0.0.1:${server.port}/health", "https://192.168.1.1/", "https://[::1]/", "https://100.64.0.1/", "http://10.0.0.1/")) assertTrue("home network" in assertFailsWith<LookupException> { guarded.follow("X", l) }.message!!, l)
+    }
+
+    @Test fun lookups() {
+        serve(); follow()
+        pages["/api/v1/restaurants"] = """{"restaurants":[{"name":"Chili's Grill & Bar","slug":"chilis-grill-bar","item_count":198}]}"""
+        pages["/list.csv"] = rows(); menus.check()
+        pages["/api/v1/search"] = """{"results":[{"name":"Big Fajitas","calories":1480,"protein":62,"carbs":122,"fat":77}]}"""
+        assertEquals("Big Fajitas", menus.restaurant("Chilis", Macros(), "Fajitas").single().name)
+        web.takeRequest(); web.takeRequest(); val u = web.takeRequest().requestUrl!!
+        assertEquals("fajitas", u.queryParameter("q")); assertNull(u.queryParameter("max_calories"))
+        // A chain's whole menu starts with the live one and adds saved dishes. A dish nobody has isn't replaced by something else.
+        assertTrue(menus.restaurant("Chilis", Macros(), "").let { it.size > 8 && it[0].name == "Big Fajitas" })
+        pages["/api/v1/search"] = """{"results":[]}"""
+        assertEquals(0, menus.restaurant("Chilis", Macros(), "sushi").size)
+        assertTrue(menus.restaurant("Skyline", Macros(), "3 way").size > 3)
+        assertTrue(menus.restaurant("El Nopal", Macros(), "").isNotEmpty())
     }
 }

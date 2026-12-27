@@ -10,15 +10,21 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.Socket
+import java.net.SocketAddress
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFilePermissions
 import java.security.MessageDigest
-import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.Base64
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import javax.net.SocketFactory
 import kotlin.math.abs
 import kotlin.math.ceil
 
@@ -31,7 +37,7 @@ import kotlin.math.ceil
 
 /**
  * Restaurant menus. National chains are looked up live, at most once a day per question. Once a day the server also checks the pages of
- * local places and the open list of chain menus for changes. Links come only from this file and the owner's menu command, never from the app.
+ * local places and the open list of chain menus for changes. Links come from this file, the owner's menu command and people signed in to the app; none may lead to the home network.
  */
 class Menus(
     private val folder: File,
@@ -42,14 +48,9 @@ class Menus(
     private val listAt: String = "https://raw.githubusercontent.com/liadeliyahu11/us-restaurant-nutrition-dataset/main/coach-score-items.csv",
     private val today: () -> LocalDate = LocalDate::now,
     private val pause: Long = 15_000,
-    homeNetwork: Boolean = false,
+    private val homeNetwork: Boolean = false,
 ) {
-    private val http = http.newBuilder().callTimeout(90, TimeUnit.SECONDS).addNetworkInterceptor { c ->
-        // A web page must not be able to point the server at devices on the home network.
-        val a = c.connection()!!.socket().inetAddress
-        if (!homeNetwork && (a.isLoopbackAddress || a.isSiteLocalAddress || a.isLinkLocalAddress || a.isAnyLocalAddress)) throw IOException("that address is on the home network")
-        c.proceed(c.request())
-    }.build()
+    private val http = http.newBuilder().callTimeout(90, TimeUnit.SECONDS).apply { if (!homeNetwork) proxy(Proxy.NO_PROXY).socketFactory(OutsideOnly) }.build()
     private val quick = this.http.newBuilder().callTimeout(10, TimeUnit.SECONDS).build()
     private val photos = File(folder, "menus").apply { mkdirs() }
     private val stateFile = File(folder, "menu-state.json")
@@ -65,17 +66,32 @@ class Menus(
 
     // ---- Answering the app ----
 
-    fun restaurant(name: String, budget: Macros): List<Food> {
+    /** What fits [budget], or with [find] the dishes of that name, or the whole menu when it's blank. */
+    fun restaurant(name: String, budget: Macros, find: String? = null): List<Food> {
+        fun pick(foods: List<Food>) = LocalFoods.matching(foods, find.orEmpty())
         for (typos in listOf(false, true)) {
             val places = state.places.filterValues { it.dishes.isNotEmpty() }
-            LocalFoods.find(name, places.keys, typos)?.let { return places.getValue(it).dishes.map(::food) }
-            val live = LocalFoods.find(name, state.chains.map { it.name }, typos)?.let { n -> live(state.chains.first { it.name == n }, budget) }.orEmpty()
-            val saved = LocalFoods.menu(name, newer, typos)
+            val place = LocalFoods.find(name, places.keys, typos)
+            val own = place?.let { places.getValue(it).dishes }.orEmpty()
+            // A chain's published numbers beat estimates from its website.
+            if (place != null && (own.count { it.origin == "Published" } * 2 >= own.size || !isKnownChain(place))) return pick(own.map(::food))
+            val chain = LocalFoods.find(name, state.chains.map { it.name }, typos)?.let { n -> state.chains.first { it.name == n } }
+            val menu = LocalFoods.menu(name, newer, typos)
+            val saved = pick(menu)
+            if (find != null && find.isBlank() && saved.isNotEmpty() && saved.size * 2 >= (chain?.items ?: 0)) return saved
+            val live = chain?.let { live(it, budget, find) }.orEmpty()
             // The live list holds only what fits, so a short one is topped up with the saved menu.
-            if (live.size >= 4) return live
+            if (live.size >= 4 && find == null || !find.isNullOrBlank() && live.isNotEmpty()) return live
             if (live.isNotEmpty() || saved.isNotEmpty()) return live.map { it.name.lowercase() }.toSet().let { have -> live + saved.filter { it.name.lowercase() !in have } }
+            if (own.isNotEmpty()) return pick(own.map(::food))
+            if (find != null && (chain != null || menu.isNotEmpty())) return emptyList()
         }
-        return LocalFoods.typical(name)
+        return pick(LocalFoods.typical(name))
+    }
+
+    private fun isKnownChain(place: String): Boolean {
+        fun key(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+        return LocalFoods.find(place, state.chains.map { it.name } + (LocalFoods.chains + newer).keys)?.let { key(it).startsWith(key(place)) } == true
     }
 
     private fun food(d: Dish) = Food(d.name, d.serving, Macros(d.kcal, d.carbs, d.fat, d.protein), source = "Restaurant menu", note = listOfNotNull(
@@ -83,10 +99,12 @@ class Menus(
         when (d.origin) { "Published" -> "From the restaurant's own numbers"; "Calories published" -> "Calories are the restaurant's. The rest is Gemini's estimate."; else -> "Gemini's estimate from the menu. The restaurant doesn't publish nutrition." }).joinToString(" "))
 
     /** HealthyFastFood allows lookups like this but not copying its menus, so answers are kept only for the day. */
-    private fun live(chain: Chain, budget: Macros): List<Food> {
+    private fun live(chain: Chain, budget: Macros, find: String?): List<Food> {
         fun up(v: Double, step: Int) = (ceil(v.coerceAtLeast(1.0) / step) * step).toInt()
-        val url = "$chainsAt/api/v1/search".toHttpUrl().newBuilder().addQueryParameter("restaurant", chain.slug).addQueryParameter("max_calories", "${up(budget.kcal, 50)}")
-            .addQueryParameter("max_carbs", "${up(budget.carbs, 5)}").addQueryParameter("max_fat", "${up(budget.fat, 5)}").addQueryParameter("sort", "protein").addQueryParameter("limit", "25").build()
+        val url = "$chainsAt/api/v1/search".toHttpUrl().newBuilder().addQueryParameter("restaurant", chain.slug).addQueryParameter("limit", "25").apply {
+            if (find != null) { if (find.isNotBlank()) addQueryParameter("q", find.trim().lowercase()) }
+            else addQueryParameter("max_calories", "${up(budget.kcal, 50)}").addQueryParameter("max_carbs", "${up(budget.carbs, 5)}").addQueryParameter("max_fat", "${up(budget.fat, 5)}").addQueryParameter("sort", "protein")
+        }.build()
         synchronized(answers) {
             if (answersDay != today()) { answers.clear(); answersDay = today() }
             answers[url.toString()]?.let { return it }
@@ -130,11 +148,11 @@ class Menus(
     fun check() {
         println("Checking menus.")
         // Saved first, so a problem further down can't make this run every minute.
-        save(state.copy(day = today().toString()))
+        change { copy(day = today().toString()) }
         attempt("list of live menus") { checkChains() }
         attempt("saved chain menus") { checkList() }
         val sources = sources()
-        save(state.copy(places = state.places.filterKeys { it in sources }))
+        change { copy(places = places.filterKeys { it in sources }) }
         checkPlaces(sources)
         println("Menus checked: ${state.chains.size} chains live, ${(LocalFoods.chains + newer).size} saved, ${state.places.count { it.value.dishes.isNotEmpty() }} of ${sources.size} local places.")
     }
@@ -153,7 +171,7 @@ class Menus(
                     update(name, old, page)
                 }
             } catch (e: Exception) { println("$name: ${e.message}"); old.copy(problem = e.message ?: "$e") }
-            save(state.copy(places = state.places + (name to new)))
+            change { copy(places = places + (name to new)) }
         }
     }
 
@@ -171,7 +189,7 @@ class Menus(
             val was = before[c.slug]
             if (was == null) println("New chain: ${c.name}, ${c.items} items") else if (c.items > was) println("${c.name}: ${c.items - was} new items")
         }
-        save(state.copy(chains = found))
+        change { copy(chains = found) }
     }
 
     /** The open dataset behind the saved menus, filtered as in tools/build_restaurants.py. */
@@ -218,24 +236,69 @@ class Menus(
     private class Page(val id: String, val text: String?, val files: List<Attachment>)
     private class Download(val type: String, val bytes: ByteArray, val url: HttpUrl)
 
-    private fun open(name: String, source: String): Page {
-        if (source == PHOTOS) return files(File(photos, name).listFiles().orEmpty().sortedBy { it.name }.mapNotNull { f -> kind(f.name)?.let { it to f.readBytes() } })
-        val page = get(source.toHttpUrl())
-        kind(page.type)?.let { return files(listOf(it to page.bytes)) }
-        val html = page.bytes.decodeToString()
-        val text = RecipeReader.text(html).take(MAX_TEXT)
-        // Without its numbers, so that a price or date change alone doesn't mean reading it again.
-        if (Regex("""\$ ?\d|\b\d+\.\d\d\b""").findAll(text).count() >= 10) return Page(digest(text.lowercase().replace(Regex("[^a-z]+"), " ").toByteArray()), text, emptyList())
-        // Some places only post pictures or a PDF of their menu.
-        fun links(tag: String, attribute: String) = Regex("""<$tag\b[^>]*?\s$attribute\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE).findAll(html).mapNotNull { page.url.resolve(it.groupValues[1].replace("&amp;", "&")) }.distinct().toList()
-        val pdfs = links("a", "href").filter { it.encodedPath.endsWith(".pdf", true) && Regex("menu|food|dinner|lunch", RegexOption.IGNORE_CASE).containsMatchIn(it.encodedPath) && !Regex("drink|wine|beer|dessert|gf|gluten|catering", RegexOption.IGNORE_CASE).containsMatchIn(it.encodedPath) }.take(2)
-        val images = if (pdfs.isNotEmpty()) emptyList() else (links("img", "data-src") + links("img", "src")).distinct().filter { kind(it.encodedPath) != null && !Regex("logo|icon", RegexOption.IGNORE_CASE).containsMatchIn(it.encodedPath) }.take(40)
-        val got = (pdfs + images).mapNotNull { u -> runCatching { get(u) }.getOrNull()?.let { d -> kind(d.type)?.let { it to d.bytes } } }.filter { it.first == "application/pdf" || it.second.size > 40_000 }
-        return files(got.take(20))
+    private class Link(val url: HttpUrl, val label: String, val depth: Int) {
+        val nutrition = NUTRITION.containsMatchIn(url.encodedPath) || NUTRITION.containsMatchIn(label)
+        val menu = (url.encodedPath.contains("menu", true) || label.length <= 25 && MENU.containsMatchIn(label)) && !NOT_MENU.containsMatchIn(url.encodedPath) && !NOT_MENU.containsMatchIn(label)
+        val page = url.newBuilder().fragment(null).build().toString().trimEnd('/')
     }
 
+    /** Reads a menu page, or starts at any page of a restaurant's site and follows its links to nutrition and menus. */
+    private fun open(name: String, source: String): Page {
+        if (source == PHOTOS) return files(File(photos, name).listFiles().orEmpty().sortedBy { it.name }.mapNotNull { f -> kind(f.name)?.let { it to f.readBytes() } })
+        val texts = ArrayList<String>(); val ids = ArrayList<String>(); val files = ArrayList<Pair<String, ByteArray>>(); val pictures = ArrayList<HttpUrl>()
+        val todo = ArrayList<Link>(); val seen = HashSet<String>()
+
+        fun read(d: Download, nutrition: Boolean, depth: Int) {
+            seen += Link(d.url, "", 0).page
+            kind(d.type)?.let { if (files.sumOf { f -> f.second.size } + d.bytes.size <= MAX_BYTES) files += it to d.bytes; return }
+            val html = d.bytes.decodeToString()
+            val data = Regex("""<script[^>]*ld\+json[^>]*>(.*?)</script>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).findAll(html).map { it.groupValues[1] }.filter { "MenuItem" in it }.joinToString("\n")
+            val text = (RecipeReader.text(html) + "\n" + data).trim().take(MAX_TEXT)
+            val found = isMenu(text) && texts.sumOf { it.length } < MAX_TEXT * 3
+            if (found) {
+                texts += text
+                // Without its numbers, so that a price or date change alone doesn't mean reading it again.
+                ids += digest((if (nutrition) text else text.lowercase().replace(Regex("[^a-z]+"), " ")).toByteArray())
+            }
+            val links = if (depth >= 2) emptyList() else Regex("""<a\b[^>]*?\shref\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).findAll(html)
+                .mapNotNull { m -> d.url.resolve(m.groupValues[1].replace("&amp;", "&"))?.let { Link(secure(it), m.groupValues[2].replace(Regex("<[^>]*>"), " ").trim().take(60), depth + 1) } }
+                .filter { l ->
+                    val same = site(l.url.host) == site(d.url.host)
+                    same || OTHER_SITES.none { site(l.url.host) == it } && (l.nutrition || l.url.encodedPath.endsWith(".pdf", true))
+                }.toList()
+            val menus = links.filter { it.menu }
+            todo += links.filter { it.nutrition } + if (found) emptyList() else menus
+            // Some places only post pictures of their menu.
+            if (!found && (depth > 0 || menus.all { it.page in seen })) for (attribute in listOf("data-src", "src"))
+                Regex("""<img\b[^>]*?\s$attribute\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE).findAll(html).mapNotNullTo(pictures) { d.url.resolve(it.groupValues[1].replace("&amp;", "&"))?.let(::secure) }
+        }
+
+        read(get(source.toHttpUrl()), false, 0)
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
+        var opened = 0
+        while (opened < MAX_PAGES && System.nanoTime() < end) {
+            todo.removeAll { it.page in seen }
+            val next = todo.firstOrNull { it.nutrition } ?: todo.firstOrNull() ?: break
+            seen += next.page; opened++
+            runCatching { get(next.url) }.getOrNull()?.let { read(it, next.nutrition, next.depth) }
+        }
+        if (texts.isEmpty() && files.isEmpty()) pictures.distinct().filter { kind(it.encodedPath) != null && !Regex("logo|icon", RegexOption.IGNORE_CASE).containsMatchIn(it.encodedPath) }.take(40)
+            .mapNotNull { u -> runCatching { get(u) }.getOrNull()?.let { d -> kind(d.type)?.let { it to d.bytes } } }.filter { it.second.size > 40_000 }.take(20).let { files += it }
+        if (texts.isEmpty()) return files(files)
+        val attached = if (files.isEmpty()) null else files(files)
+        return Page(digest((ids + listOfNotNull(attached?.id)).sorted().joinToString().toByteArray()), texts.joinToString("\n\n"), attached?.files.orEmpty())
+    }
+
+    private fun site(host: String) = host.split('.').takeLast(2).joinToString(".")
+    private fun secure(u: HttpUrl) = if (homeNetwork || u.isHttps) u else u.newBuilder().scheme("https").build()
+
+    /** Prices, calories, or a nutrition table. Pages left over from a website template don't count. */
+    private fun isMenu(text: String) = !text.contains("lorem ipsum", true) && (Regex("""\$ ?\d|\b\d+\.\d\d\b""").findAll(text).count() >= 10 ||
+        Regex("""\d\s*(k?cal\b|calories)""", RegexOption.IGNORE_CASE).findAll(text).count() >= 8 ||
+        text.contains("calories", true) && Regex("protein|carb", RegexOption.IGNORE_CASE).containsMatchIn(text) && Regex("\\d+").findAll(text).count() >= 60)
+
     private fun files(found: List<Pair<String, ByteArray>>): Page {
-        if (found.isEmpty()) throw IOException("no menu was found there")
+        if (found.isEmpty()) throw IOException("no menu was found there. Try the address of its menu or nutrition page")
         if (found.sumOf { it.second.size } > MAX_BYTES) throw IOException("the menu files are over 14 MB together, so use smaller photos")
         return Page(digest(found.map { digest(it.second) }.sorted().joinToString().toByteArray()), null, found.map { Attachment(it.first, Base64.getEncoder().encodeToString(it.second)) })
     }
@@ -271,6 +334,37 @@ class Menus(
         checkSoon()
     }
 
+    private val reading = ReentrantLock()
+
+    /** Reads a restaurant's website for someone using the app, and follows it from then on. Nothing is saved when that fails. */
+    fun follow(typed: String, link: String): Pair<String, List<Food>> {
+        val address = link.trim().let { if ("://" in it) it else "https://$it" }
+        val url = address.toHttpUrlOrNull()?.takeIf { (homeNetwork || it.host.any { c -> c == '.' || c == ':' }) && it.toString().length < 500 }?.let(::secure) ?: throw LookupException("That website address doesn't look right.")
+        if (!reading.tryLock()) throw LookupException("Your server is still reading another restaurant's website. Try again in a minute.")
+        try {
+            val source = url.toString()
+            val name = typed.filterNot { it.isISOControl() }.trim().take(60).ifEmpty { siteName(url) }
+            val key = state.places.keys.firstOrNull { it.equals(name, true) } ?: name
+            val old = state.places[key]?.takeIf { it.source == source } ?: Place(source)
+            val page = open(key, source)
+            val new = if (page.id == old.seen && old.dishes.isNotEmpty()) old.copy(checked = today().toString(), problem = null) else update(key, old, page)
+            replace(linksFile, json.encodeToString(links().filterKeys { !it.equals(key, true) } + (key to source)))
+            change { copy(places = places + (key to new)) }
+            return key to new.dishes.map(::food)
+        } catch (e: IOException) { println("${url.host}: ${e.message}"); throw LookupException("Couldn't read that website: ${e.message}.") }
+        finally { reading.unlock() }
+    }
+
+    /** "Pinchers" from the page's own label or its title. */
+    private fun siteName(url: HttpUrl): String {
+        val html = get(url).takeIf { kind(it.type) == null }?.bytes?.decodeToString().orEmpty()
+        val label = Regex("""<meta[^>]*og:site_name[^>]*>""", RegexOption.IGNORE_CASE).find(html)?.let { Regex("""content\s*=\s*("([^"]*)"|'([^']*)')""").find(it.value)?.groupValues?.let { g -> g[2] + g[3] } }
+        val titles = Regex("""<title[^>]*>([^<]*)""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1).orEmpty().split(Regex(" ([|–—-]|&[mn]dash;|&#821[12];) ")).filter { it.isNotBlank() }
+        // "Gold Star | Cincinnati Chili" on goldstarchili.com is Gold Star.
+        val title = titles.firstOrNull { t -> t.lowercase().filter { it.isLetterOrDigit() }.let { it.length >= 3 && it.take(8) in url.host.replace("-", "") } } ?: titles.lastOrNull()
+        return RecipeReader.text(label?.ifBlank { null } ?: title ?: "").filterNot { it.isISOControl() }.trim().take(60).ifEmpty { url.host.removePrefix("www.").substringBefore('.').replaceFirstChar(Char::uppercase) }
+    }
+
     fun remove(name: String): Boolean {
         val had = links().keys.firstOrNull { it.equals(name.trim(), true) } ?: return false
         replace(linksFile, json.encodeToString(links() - had)); checkSoon()
@@ -281,7 +375,7 @@ class Menus(
 
     // ---- Files ----
 
-    private fun save(s: MenuState) { replace(stateFile, json.encodeToString(s)); state = s }
+    @Synchronized private fun change(new: MenuState.() -> MenuState) { val s = state.new(); replace(stateFile, json.encodeToString(s)); state = s }
     private inline fun <reified T> readJson(file: File, otherwise: T): T = if (!file.exists()) otherwise else
         try { json.decodeFromString<T>(file.readText()) } catch (e: IllegalArgumentException) { println("${file.name} can't be read, so it was ignored."); otherwise }
     private fun replace(file: File, text: String) {
@@ -294,9 +388,15 @@ class Menus(
         const val PHOTOS = "photos"
         const val LIVE_SOURCE = "HealthyFastFood"
         private const val NEW_DAYS = 30
-        private const val AGENT = "MacroTrack-homeserver/1.5"
+        private const val AGENT = "MacroTrack-homeserver/1.7"
         private const val MAX_BYTES = 14_000_000
         private const val MAX_TEXT = 60_000
+        private const val MAX_PAGES = 8
+        private val NUTRITION = Regex("nutrition|calorie", RegexOption.IGNORE_CASE)
+        private val MENU = Regex("menu|\\b(food|dinner|lunch|breakfast|brunch|entrees)\\b", RegexOption.IGNORE_CASE)
+        private val NOT_MENU = Regex("drink|wine|beer|cocktail|beverage|catering|gift|career|gluten|\\bgf\\b|wp-json|\\.(jpg|png|webp)$", RegexOption.IGNORE_CASE)
+        /** Ordering and social sites, which don't let servers read them. */
+        private val OTHER_SITES = listOf("doordash.com", "ubereats.com", "grubhub.com", "toasttab.com", "facebook.com", "instagram.com", "google.com", "opentable.com", "yelp.com", "postmates.com", "twitter.com", "x.com", "tiktok.com", "youtube.com")
         private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
 
         /** Local places around Cincinnati and Bonita Springs that aren't in the chain lists. */
@@ -304,9 +404,28 @@ class Menus(
             "Pinchers" to "https://www.pinchersusa.com/menu/",
             "Doc Ford's" to "https://docfords.com/menu/",
             "El Nopal" to "https://www.elnopalmex.com/full-menu/",
+            "Valle Escondido" to "https://www.valleescondidomexicangrill.com/menu",
             "Montgomery Inn" to "https://www.montgomeryinn.com/the-original-menus/",
         )
 
+        private fun isPrivate(a: InetAddress): Boolean {
+            val b = a.address.map { it.toInt() and 255 }
+            return a.isLoopbackAddress || a.isSiteLocalAddress || a.isLinkLocalAddress || a.isAnyLocalAddress || a.isMulticastAddress ||
+                (if (b.size == 16) b[0] and 254 == 252 else b[0] == 0 || b[0] == 100 && b[1] in 64..127)
+        }
+        /** A web page must not be able to point the server at devices on the home network, so those are refused before connecting. */
+        private object OutsideOnly : SocketFactory() {
+            override fun createSocket() = object : Socket() {
+                override fun connect(to: SocketAddress, timeout: Int) {
+                    if (isPrivate((to as InetSocketAddress).address)) throw IOException("that address is on the home network")
+                    super.connect(to, timeout)
+                }
+            }
+            override fun createSocket(host: String, port: Int) = throw UnsupportedOperationException()
+            override fun createSocket(host: String, port: Int, from: InetAddress, fromPort: Int) = throw UnsupportedOperationException()
+            override fun createSocket(host: InetAddress, port: Int) = throw UnsupportedOperationException()
+            override fun createSocket(host: InetAddress, port: Int, from: InetAddress, fromPort: Int) = throw UnsupportedOperationException()
+        }
         private fun digest(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
         private fun JsonObject.string(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
 

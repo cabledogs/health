@@ -45,24 +45,26 @@ class Server(private val gemini: GeminiClient, private val accounts: Accounts, p
             if (path == "/v1/login") return login(x, json.decodeFromString(LoginRequest.serializer(), body))
             val token = x.requestHeaders.getFirst("Authorization").orEmpty().removePrefix("Bearer ")
             accounts.userFor(token) ?: return reply(x, 401, ServerReply(error = "Sign in to your server again under Goals."))
+            var savedAs: String? = null
             val work: () -> List<Food> = when (path) {
                 "/v1/logout" -> { accounts.logout(token); return reply(x, 200, ServerReply()) }
                 "/v1/product" -> json.decodeFromString(ProductRequest.serializer(), body).let { r -> { gemini.product(r.name.take(200)) } }
                 "/v1/meal" -> json.decodeFromString(MealRequest.serializer(), body).let { r -> { gemini.describeMeal(r.text.take(2000)) } }
                 "/v1/recipe" -> json.decodeFromString(RecipeRequest.serializer(), body).let { r -> { listOfNotNull(gemini.recipe(r.text.take(RecipeReader.MAX_TEXT))) } }
-                "/v1/label" -> json.decodeFromString(LabelRequest.serializer(), body).let { r -> { listOfNotNull(gemini.readLabel(r.jpegBase64)) } }
+                "/v1/label" -> json.decodeFromString(LabelRequest.serializer(), body).let { r -> { gemini.readPhoto(r.jpegBase64) } }
                 "/v1/restaurant" -> json.decodeFromString(RestaurantRequest.serializer(), body).let { r ->
                     // Saved menus need no AI, so they don't count toward the daily limit.
-                    if (!r.web) return reply(x, 200, ServerReply(menus.restaurant(r.name.take(200), r.budget))).also { println("$path answered without Gemini") }
+                    if (!r.web) return reply(x, 200, ServerReply(menus.restaurant(r.name.take(200), r.budget, r.find?.take(80)))).also { println("$path answered without Gemini") }
                     ({ gemini.restaurant(r.name.take(200), r.budget) })
                 }
+                "/v1/restaurant/add" -> json.decodeFromString(WebsiteRequest.serializer(), body).let { r -> { menus.follow(r.name.take(200), r.link.take(1000)).let { savedAs = it.first; it.second } } }
                 else -> return reply(x, 404, ServerReply(error = "The app and server versions don't match."))
             }
             if (!allow()) return reply(x, 429, ServerReply(error = "Your server reached its limit of $dailyLimit AI requests for today."))
             val started = System.nanoTime()
             val foods = work()
             println("$path ok, ${foods.size} foods, ${(System.nanoTime() - started) / 1_000_000} ms")
-            reply(x, 200, ServerReply(foods))
+            reply(x, 200, ServerReply(foods, name = savedAs))
         } catch (e: SerializationException) {
             reply(x, 400, ServerReply(error = "The app and server versions don't match."))
         } catch (e: LookupException) {
