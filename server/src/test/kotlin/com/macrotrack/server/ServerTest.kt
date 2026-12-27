@@ -58,6 +58,35 @@ class ServerTest {
         assertEquals(23, accessCode(folder).length)
     }
 
+    /** A stand-in for Nginx Proxy Manager: a trusted certificate in front, the server's own behind it. */
+    @Test fun behindProxy() {
+        val file = java.io.File(folder, "proxy.p12"); val pass = "changeit"
+        ProcessBuilder(System.getProperty("java.home") + "/bin/keytool", "-genkeypair", "-keystore", file.path, "-storetype", "PKCS12", "-storepass", pass,
+            "-alias", "p", "-keyalg", "EC", "-dname", "CN=localhost", "-ext", "san=dns:localhost", "-ext", "bc=ca:true").start().waitFor()
+        val keys = java.security.KeyStore.getInstance("PKCS12").apply { file.inputStream().use { load(it, pass.toCharArray()) } }
+        val trusted = java.security.KeyStore.getInstance("PKCS12").apply { load(null); setCertificateEntry("p", keys.getCertificate("p")) }
+        val trustFile = java.io.File(folder, "trust.p12").apply { outputStream().use { trusted.store(it, pass.toCharArray()) } }
+        val tls = javax.net.ssl.SSLContext.getInstance("TLS").apply { init(javax.net.ssl.KeyManagerFactory.getInstance("PKIX").apply { init(keys, pass.toCharArray()) }.keyManagers, null, null) }
+        val proxy = MockWebServer().apply { useHttps(tls.socketFactory, false) }
+        proxy.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            // Forwards the health check with the real server's proof, as nginx would.
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest) =
+                if (request.path == "/health") MockResponse().setHeader(ServerClient.PROOF, ServerClient.proof("right-code-123456", identity.fingerprint)).setBody("{}")
+                else if (request.getHeader("Authorization") == "Bearer right-code-123456") MockResponse().setBody("{}")
+                else MockResponse().setResponseCode(401).setBody("""{"error":"Wrong access code."}""")
+        }
+        proxy.start()
+        val old = listOf("javax.net.ssl.trustStore", "javax.net.ssl.trustStorePassword", "javax.net.ssl.trustStoreType").associateWith { System.getProperty(it) }
+        try {
+            // Without trust, the proxy's certificate doesn't match the proof, so it is refused.
+            assertFailsWith<LookupException> { ServerClient.connect(OkHttpClient(), "localhost:${proxy.port}", "right-code-123456") }
+            System.setProperty("javax.net.ssl.trustStore", trustFile.path); System.setProperty("javax.net.ssl.trustStorePassword", pass); System.setProperty("javax.net.ssl.trustStoreType", "PKCS12")
+            assertEquals(ServerClient.Connection("localhost:${proxy.port}", ""), ServerClient.connect(OkHttpClient(), "https://localhost:${proxy.port}/", "right-code-123456"))
+            assertFailsWith<LookupException> { ServerClient.connect(OkHttpClient(), "localhost:${proxy.port}", "wrong") }
+            assertEquals(identity.fingerprint, ServerClient.connect(OkHttpClient(), "localhost:${server.port}", "right-code-123456").pin)
+        } finally { old.forEach { (k, v) -> if (v == null) System.clearProperty(k) else System.setProperty(k, v) }; proxy.shutdown() }
+    }
+
     @Test fun reportsProblems() {
         anthropic.enqueue(MockResponse().setResponseCode(401).setBody("{}"))
         assertTrue("Anthropic API key" in assertFailsWith<LookupException> { client().describeMeal("eggs") }.message!!)

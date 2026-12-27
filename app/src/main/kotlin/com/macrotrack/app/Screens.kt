@@ -350,7 +350,7 @@ private fun PlanSummary(m: AppModel, p: Plan, who: Profile) {
 
 @Composable
 private fun HomeServer(m: AppModel) {
-    var address by remember { mutableStateOf(m.serverAddress.ifBlank { "health.hurm.cloud" }) }
+    var address by remember { mutableStateOf(m.serverAddress.removeSuffix(":443").ifBlank { "health.hurm.cloud" }) }
     var code by remember { mutableStateOf(m.serverCode) }
     Heading("Home server")
     Muted("Your server reads label photos, understands free-form descriptions and searches restaurant menus. It sends those to Anthropic, which bills your account. Without it, the app uses the data on your phone.")

@@ -45,7 +45,7 @@ data class DayState(val foods: List<FoodEntry> = emptyList(), val exercises: Lis
 data class RestaurantState(val name: String, val budget: Macros, val results: List<Suggestion>, val online: Boolean)
 
 class AppModel(app: Application) : AndroidViewModel(app) {
-    private val store = Store(app)
+    private val diary = Store(app)
     private val prefs = Prefs(app)
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     private val database = FoodDatabase(http)
@@ -86,7 +86,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val (s, w) = withContext(Dispatchers.IO) {
                 val monday = shown.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-                DayState(store.foods(shown), store.exercises(shown, shown), store.exercises(monday, monday.plusDays(6)).sumOf { it.minutes }) to store.firstWeight()
+                DayState(diary.foods(shown), diary.exercises(shown, shown), diary.exercises(monday, monday.plusDays(6)).sumOf { it.minutes }) to diary.firstWeight()
             }
             if (shown == day) { state = s; startWeight = w }
         }
@@ -150,15 +150,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val foods = drafts.map { it.copy(name = it.name.trim().ifBlank { "Food" }) }
         val on = day
         overlay = null; tab = Tab.TODAY
-        viewModelScope.launch { withContext(Dispatchers.IO) { foods.forEach { store.saveFood(on, it, id) } }; refresh() }
+        viewModelScope.launch { withContext(Dispatchers.IO) { foods.forEach { diary.saveFood(on, it, id) } }; refresh() }
     }
 
-    fun deleteFood(id: Long) = change { store.delete("food", id) }
+    fun deleteFood(id: Long) = change { diary.delete("food", id) }
 
     // ---- Exercise ----
 
-    fun addExercise(name: String, minutes: Double, kcal: Double) { val on = day; change { store.saveExercise(on, name, minutes, kcal) } }
-    fun deleteExercise(id: Long) = change { store.delete("exercise", id) }
+    fun addExercise(name: String, minutes: Double, kcal: Double) { val on = day; change { diary.saveExercise(on, name, minutes, kcal) } }
+    fun deleteExercise(id: Long) = change { diary.delete("exercise", id) }
     fun setActivityGoals(burn: Int, minutes: Int) { burnGoal = burn; prefs.burnGoal = burn; minutesGoal = minutes; prefs.minutesGoal = minutes }
     fun changeEatBack(v: Boolean) { eatBack = v; prefs.eatBack = v }
 
@@ -167,21 +167,27 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun saveProfile(p: Profile) {
         GoalCalculator.validate(p)?.let { message = it; return }
         profile = p; prefs.profile = p; plan = GoalCalculator.plan(p)
-        change { store.saveWeight(LocalDate.now(), p.weightKg) }
+        change { diary.saveWeight(LocalDate.now(), p.weightKg) }
     }
 
     fun changeMetric(v: Boolean) { metric = v; prefs.metric = v }
 
-    fun saveServer(address: String, code: String) {
-        if (address.isNotBlank() && ServerClient.parseAddress(address)?.isHttps != true) { message = "Enter your server's DNS name, like health.hurm.cloud."; return }
-        runCatching { prefs.serverCode = code; prefs.serverAddress = address.trim(); prefs.serverPin = "" }.onFailure { message = "This phone's secure storage isn't available, so the code wasn't saved."; return }
-        serverAddress = address.trim(); serverCode = code.trim()
-        if (!hasServer) { message = "Server removed"; return }
+    fun saveServer(typed: String, code: String) {
+        val address = typed.trim()
+        if (address.isNotEmpty() && ServerClient.parseAddress(address)?.isHttps != true) { message = "Enter your server's DNS name, like health.hurm.cloud."; return }
+        if (address.isEmpty()) { store("", "", ""); message = "Server removed"; return }
         run("Connecting to your server") {
-            message = try { withContext(Dispatchers.IO) { prefs.serverPin = server.pair(); server.check() }; "Connected to your server" }
-                catch (e: ServerDownException) { "Saved, but the server didn't answer. Check that it's running and that port 1987 reaches it." }
+            try {
+                val c = withContext(Dispatchers.IO) { ServerClient.connect(http, address, code.trim()) }
+                message = if (store(c.address, code.trim(), c.pin)) "Connected to your server" else "This phone's secure storage isn't available, so the code wasn't saved."
+            } catch (e: ServerDownException) { message = "The server didn't answer, so nothing was saved. Check that it's running and that your proxy points to port 1987." }
         }
     }
+
+    private fun store(address: String, code: String, pin: String): Boolean = runCatching {
+        prefs.serverCode = code; prefs.serverAddress = address; prefs.serverPin = pin
+        serverAddress = address; serverCode = code
+    }.isSuccess
 
     // ---- Restaurants ----
 
