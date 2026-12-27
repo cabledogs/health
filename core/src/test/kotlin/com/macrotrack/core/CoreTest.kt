@@ -198,6 +198,19 @@ class CoreTest {
         }
     }
 
+    @Test fun geminiWithoutWebSearch() {
+        val soup = gemini("""{"foods":[{"name":"Soup","serving":"1","note":"","quantity":1,"kcal":90,"carbs_g":9,"fat_g":2,"protein_g":5}]}""")
+        for (refusals in listOf(listOf(429), listOf(400, 400), listOf(400, 429))) MockWebServer().use { s ->
+            refusals.forEach { s.enqueue(MockResponse().setResponseCode(it).setBody("{}")) }
+            s.enqueue(MockResponse().setBody(soup)); refusals.forEach { s.enqueue(MockResponse().setResponseCode(it).setBody("{}")) }; s.start()
+            val g = GeminiClient(OkHttpClient(), "k", base = s.url("/").toString().trimEnd('/'))
+            assertEquals("Soup", g.describeMeal("soup").single().name)
+            repeat(refusals.size) { assertTrue("googleSearch" in s.takeRequest().body.readUtf8()) }
+            assertTrue("googleSearch" !in s.takeRequest().body.readUtf8())
+            assertTrue("billing" in assertFailsWith<LookupException> { g.product("soup") }.message!!)
+        }
+    }
+
     @Test fun geminiProblems() {
         fun error(body: String, code: Int = 200) = MockWebServer().use { s ->
             repeat(2) { s.enqueue(MockResponse().setResponseCode(code).setBody(body)) }; s.start()

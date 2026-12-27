@@ -79,9 +79,12 @@ Open Goals, scroll to Home server, enter your username and password, then tap Si
 The app needs a trusted HTTPS certificate, which Nginx Proxy Manager provides, so your password is only ever sent to your own server.
 
 **Cost and privacy.** Get a key at https://aistudio.google.com/apikey. API use is billed separately from the
-Gemini app, but Google AI Pro and Ultra include monthly API credits: https://aistudio.google.com/docs/google-ai-plans explains how to
+Gemini app, but Google AI Pro and Ultra (not Plus) include monthly API credits: https://aistudio.google.com/docs/google-ai-plans explains how to
 claim them. See https://ai.google.dev/gemini-api/docs/pricing for free limits and prices. On the free tier, Google may use what you send,
 label photos included, to improve its products. `DAILY_LIMIT` caps requests per day. This server stores no meals or photos.
+
+**Web search.** Google appears to leave web search out of the free API tier for this model. Without billing, label photos and spoken meals still work,
+restaurant suggestions use the menus saved on the phone, and "Search the web" shows an error.
 
 **Model.** The default is `gemini-3.8-flash`. To use another, set `GEMINI_MODEL` in `.env` (or add it as a line in `key.env` on Unraid)
 and recreate the container.

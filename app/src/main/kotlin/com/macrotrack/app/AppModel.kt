@@ -232,8 +232,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (budget.kcal < 100) { message = "There's less than 100 calories left for that meal today."; return }
         val safe = Macros(budget.kcal, budget.carbs.coerceAtLeast(0.0), budget.fat.coerceAtLeast(0.0), budget.protein.coerceAtLeast(0.0))
         run(if (hasServer) "Searching the menu. This can take a minute or two" else "Checking the menu") {
-            val online = viaServer { restaurant(name, safe) }
-            val menu = online ?: withContext(Dispatchers.Default) { LocalFoods.restaurant(name) }
+            val onPhone = withContext(Dispatchers.Default) { LocalFoods.restaurant(name) }
+            val online = try { viaServer { restaurant(name, safe) } }
+                catch (e: LookupException) { if (onPhone.isEmpty()) throw e; message = "${e.message} Showing the menu saved on your phone."; null }
+            val menu = online ?: onPhone
             restaurant = RestaurantState(name.trim(), safe, MenuRanker.rank(menu, safe), online != null)
         }
     }

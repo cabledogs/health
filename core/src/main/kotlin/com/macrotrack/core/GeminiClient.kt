@@ -23,8 +23,8 @@ class GeminiClient(
     fun describeMeal(text: String): List<Food> = foods(ask(
         "Work out the foods in this spoken meal log and estimate nutrition for each. Speech recognition may have misheard words. " +
             "Give nutrition per serving, and set quantity to the number of servings eaten. Use label or published values for named brands " +
-            "and restaurants, and typical US portions when no amount is given. Search the web for any brand or restaurant item you aren't sure of. Return an empty list if no food is mentioned.\n\n" +
-            "<spoken_log>\n$text\n</spoken_log>", "LOW", search = true), "Gemini estimate")
+            "and restaurants, and typical US portions when no amount is given. Return an empty list if no food is mentioned.\n\n" +
+            "<spoken_log>\n$text\n</spoken_log>", "LOW", search = true, searchOptional = true), "Gemini estimate")
 
     fun product(name: String): List<Food> = foods(ask(
         "Search the web for the nutrition label of the food below. If several varieties or sizes match, return up to 8 of them, the closest first. " +
@@ -53,10 +53,13 @@ class GeminiClient(
             n("quantity").takeIf { it > 0 } ?: 1.0, source, o["note"].str()?.ifBlank { null })
     }
 
-    private fun ask(prompt: String, thinking: String, image: String? = null, search: Boolean = false): JsonObject {
+    private fun ask(prompt: String, thinking: String, image: String? = null, search: Boolean = false, searchOptional: Boolean = false): JsonObject {
+        // Google Search isn't part of every plan, so requests that can do without it still get an answer.
+        if (searchOptional) try { return ask("$prompt\n\nSearch the web for any brand or restaurant item you aren't sure of.", thinking, image, search) }
+            catch (e: SearchUnavailable) { return ask(prompt, thinking, image) }
         val first = post(body(prompt, thinking, image, search, schema = true))
         // Older models refuse a schema and Google Search in one request, so ask for the same JSON in words instead.
-        if (first == null && search) return read(post(body(prompt + JSON_IN_WORDS, thinking, image, true, schema = false)) ?: throw LookupException(REFUSED))
+        if (first == null && search) return read(post(body(prompt + JSON_IN_WORDS, thinking, image, true, schema = false)) ?: throw SearchUnavailable())
         return read(first ?: throw LookupException(REFUSED))
     }
 
@@ -107,6 +110,7 @@ class GeminiClient(
                     "API_KEY_INVALID" in text || r.code == 401 || r.code == 403 -> throw LookupException("Google didn't accept the server's Gemini API key. Check key.env or .env on the server.")
                     r.code == 400 -> return null
                     r.code == 404 -> throw LookupException("The Gemini model \"$model\" isn't available. Set GEMINI_MODEL on the server to a current one.")
+                    r.code == 429 && "tools" in body -> throw SearchUnavailable()
                     r.code == 429 -> throw LookupException("Your Gemini account hit its usage limit. Wait a while, or check your plan in Google AI Studio.")
                     r.code < 500 || !retry -> throw LookupException("Gemini is having trouble (${r.code}). Try again shortly.")
                 }
@@ -116,6 +120,8 @@ class GeminiClient(
         Thread.sleep(2000)
         return post(body, retry = false)
     }
+
+    private class SearchUnavailable : LookupException("Gemini's web search isn't available. It may need billing turned on in Google AI Studio, or you've reached a limit.")
 
     companion object {
         const val DEFAULT_MODEL = "gemini-3.8-flash"
