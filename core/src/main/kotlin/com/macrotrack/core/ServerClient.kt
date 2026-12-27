@@ -17,8 +17,9 @@ import javax.net.ssl.SSLException
 @Serializable data class LoginRequest(val username: String, val password: String)
 @Serializable data class MealRequest(val text: String)
 @Serializable data class ProductRequest(val name: String)
+@Serializable data class RecipeRequest(val text: String)
 @Serializable data class LabelRequest(val jpegBase64: String)
-@Serializable data class RestaurantRequest(val name: String, val budget: Macros)
+@Serializable data class RestaurantRequest(val name: String, val budget: Macros, val web: Boolean = false)
 @Serializable data class ServerReply(val foods: List<Food> = emptyList(), val error: String? = null, val token: String? = null)
 
 /** The home server couldn't be reached at all, so the phone's own data should be used. */
@@ -31,8 +32,10 @@ class ServerClient(http: OkHttpClient, private val address: () -> String, privat
     fun logout() { call("v1/logout", "{}") }
     fun describeMeal(text: String) = call("v1/meal", json.encodeToString(MealRequest.serializer(), MealRequest(text))).foods
     fun product(name: String) = call("v1/product", json.encodeToString(ProductRequest.serializer(), ProductRequest(name))).foods
+    fun recipe(text: String) = call("v1/recipe", json.encodeToString(RecipeRequest.serializer(), RecipeRequest(text))).foods
     fun readLabel(jpegBase64: String) = call("v1/label", json.encodeToString(LabelRequest.serializer(), LabelRequest(jpegBase64))).foods.firstOrNull()
-    fun restaurant(name: String, budget: Macros) = call("v1/restaurant", json.encodeToString(RestaurantRequest.serializer(), RestaurantRequest(name, budget))).foods
+    /** Uses the menus saved on the server, or searches the web when [web] is set. */
+    fun restaurant(name: String, budget: Macros, web: Boolean) = call("v1/restaurant", json.encodeToString(RestaurantRequest.serializer(), RestaurantRequest(name, budget, web))).foods
 
     private fun call(path: String, body: String): ServerReply {
         val url = parseAddress(address()) ?: throw LookupException("The server address in Goals isn't valid.")

@@ -91,6 +91,11 @@ class AppTest {
         shot("7-spoken")
         rule.onNodeWithText("Cancel").performScrollTo().performClick()
         // With no network here, everyday foods still show, along with the reason products don't.
+        rule.onNodeWithText("Recipe").performScrollTo().performClick()
+        rule.onNodeWithText("Get nutrition").assertExists()
+        shot("9-recipe")
+        rule.onNodeWithText("Back").performScrollTo().performClick()
+        shot("10-today")
         rule.onNodeWithText("Search").performScrollTo().performClick()
         rule.onNodeWithText("Food or brand").performTextInput("banana")
         rule.onNodeWithContentDescription("Search").performClick()

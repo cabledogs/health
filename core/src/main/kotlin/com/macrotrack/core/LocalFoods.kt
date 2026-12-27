@@ -140,17 +140,53 @@ object LocalFoods {
         return named.firstOrNull()?.food() ?: make("100 g", 100.0, item.quantity, "No usual portion on file, so amounts are per 100 g.")
     }
 
-    /** Menu items on file for a chain, or an empty list. */
-    fun restaurant(name: String): List<Food> {
-        val key = name.squash().removeSuffix("restaurant")
-        if (key.length < 3) return emptyList()
-        return data.second.filter { "meat only" !in it.name && it.name.substringBefore(',').squash().let { n -> n.startsWith(key) || (key.startsWith(n) && n.length > 5) } }.mapNotNull { e ->
-            val small = Regex("""^[\d.]+ (oz|g|fl oz|serving 100 g)$""")
-            val p = e.portions.filterNot { small.matches(it.label) }.let { ps -> ps.firstOrNull { it.grams >= 90 } ?: ps.maxByOrNull { it.grams } } ?: return@mapNotNull null
-            val name = e.name.replace(", analyzed 2006", "").nice()
-            if (p.label == "1 pizza") Food(name, "1 slice, an eighth (${(p.grams / 8).toInt()} g)", e.per100 * (p.grams / 800), source = "USDA")
-            else Food(name, "${p.label} (${p.grams.toInt()} g)", e.per100 * (p.grams / 100), source = "USDA")
+    /** Chain name to items, from published nutrition guides and collected menus (tools/build_restaurants.py). */
+    private val chains: Map<String, List<Food>> by lazy {
+        LocalFoods::class.java.getResourceAsStream("/restaurants.tsv")!!.bufferedReader().useLines { lines ->
+            lines.filter { it.isNotBlank() }.map { it.split('\t') }.groupBy({ it[0] }) { c ->
+                Food(c[1], "1 item", Macros(c[2].toDouble(), c[3].toDouble(), c[4].toDouble(), c[5].toDouble()), source = "Saved menu",
+                    note = if (c[6] == "1") "From the restaurant's nutrition guide" else "Not checked against the restaurant's guide")
+            }
         }
+    }
+
+    private val otherNames = mapOf("kentucky fried chicken" to "kfc", "mickey ds" to "mcdonalds", "fridays" to "tgi fridays", "bww" to "buffalo wild wings", "rallys" to "checkers", "international house of pancakes" to "ihop")
+    private fun words(s: String) = s.lowercase().unaccented().replace(Regex("['’.-]"), "").split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() && it != "the" && it != "and" && it != "restaurant" }
+
+    private val notChains = setOf("restaurant", "fast food", "fast foods", "pizza", "school lunch", "light ice cream", "yogurt parfait", "digiorno pizza")
+
+    /** True for "chipotle" and "McDonald's on Main St", but not "Cavalier Grill" for CAVA. */
+    private fun isChain(query: List<String>, chain: String): Boolean {
+        val key = words(chain.substringBefore('/')).joinToString("")
+        val typed = query.joinToString("")
+        if (typed == key || (typed.length >= 4 && key.startsWith(typed))) return true
+        return key.length >= 3 && query.indices.any { query.take(it + 1).joinToString("") == key }
+    }
+
+    /**
+     * Menu items on file for a chain. For other places whose name says what they serve, such as "Golden Dragon Chinese",
+     * typical dishes of that kind. Otherwise an empty list.
+     */
+    fun restaurant(name: String): List<Food> {
+        val plain = words(name)
+        val query = otherNames.entries.firstOrNull { (k, _) -> plain.joinToString(" ").let { it == k || it.startsWith("$k ") } }?.let { words(it.value) } ?: plain
+        if (query.isEmpty()) return emptyList()
+        val saved = chains.filterKeys { isChain(query, it) }.values.flatten()
+        val names = saved.map { it.name.squash() }.toSet()
+        val usda = data.second.filter { "meat only" !in it.name && it.name.substringBefore(',').lowercase() !in notChains && isChain(query, it.name.substringBefore(',').replace(Regex("""\d+" .*"""), "")) }
+            .filter { it.name.substringAfter(',').squash() !in names }.mapNotNull { menuItem(it) }
+        if (saved.isNotEmpty() || usda.isNotEmpty()) return saved + usda
+        return data.second.filter { it.name.startsWith("Restaurant,") && words(it.name.split(',')[1]).any { w -> w in query && w != "style" && w != "family" } }
+            .mapNotNull { menuItem(it) }.map { it.copy(name = it.name.substringAfter(',').substringAfter(',').trim().replaceFirstChar(Char::uppercase), note = "A typical dish, not this restaurant's own menu") }
+    }
+
+    private fun menuItem(e: Entry): Food? {
+        val small = Regex("""^[\d.]+ (oz|g|fl oz|serving 100 g)$""")
+        val p = e.portions.filterNot { small.matches(it.label) }.let { ps -> ps.firstOrNull { it.grams >= 90 } ?: ps.maxByOrNull { it.grams } } ?: return null
+        val name = e.name.replace(", analyzed 2006", "").nice()
+        val note = "USDA data from 2018 or earlier"
+        return if (p.label == "1 pizza") Food(name, "1 slice, an eighth (${(p.grams / 8).toInt()} g)", e.per100 * (p.grams / 800), source = "USDA", note = note)
+        else Food(name, "${p.label} (${p.grams.toInt()} g)", e.per100 * (p.grams / 100), source = "USDA", note = note)
     }
 
     /** Drops survey shorthand: "Bread, NS as to major flour, toasted" becomes "Bread, toasted". */

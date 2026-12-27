@@ -65,6 +65,7 @@ fun App(m: AppModel) {
             when {
                 m.overlay is Overlay.Review -> ReviewScreen(m)
                 m.overlay is Overlay.Search -> SearchScreen(m)
+                m.overlay is Overlay.RecipeInput -> RecipeScreen(m)
                 m.tab == Tab.TODAY -> TodayScreen(m)
                 m.tab == Tab.EAT_OUT -> EatOutScreen(m)
                 m.tab == Tab.EXERCISE -> ExerciseScreen(m)

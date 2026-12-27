@@ -198,6 +198,37 @@ class CoreTest {
         }
     }
 
+    @Test fun recipePages() {
+        val r = RecipeReader.parse("""<title>x</title><script type="application/ld+json">{"@graph":[{"@type":"WebPage"},{"@type":["Recipe"],"name":"Mum&#39;s Chili","recipeYield":["6","6 servings"],
+            "recipeIngredient":["1 lb beef","2 cans beans"],"nutrition":{"@type":"NutritionInformation","calories":"1,024 kcal","carbohydrateContent":"80,5 g","fatContent":"40 g","proteinContent":"85 grams"}}]}</script>""")
+        assertEquals("Mum's Chili", r.name); assertEquals(6.0, r.servings); assertEquals(Macros(1024.0, 80.5, 40.0, 85.0), r.perServing)
+        assertEquals("1 serving (recipe makes 6)", r.published()!!.serving); assertNull(r.published()!!.note)
+        val bare = RecipeReader.parse("<title>Soup</title><script>var x</script><li>1 onion</li><li>2 carrots</li>")
+        assertNull(bare.published()); assertTrue("1 onion\n2 carrots" in bare.asText() && "var x" !in bare.asText())
+        assertNull(RecipeReader.parse("""<script type="application/ld+json">{"@type":"Recipe","name":"A","nutrition":{"calories":"0","carbohydrateContent":"0","fatContent":"0","proteinContent":"0"}}</script>""").published())
+        assertEquals("https://a.com/b?c=1", RecipeReader.findLink("Great chili (https://a.com/b?c=1)."))
+        assertNull(RecipeReader.findLink("two eggs"))
+    }
+
+    @Test fun geminiRecipe() {
+        server(gemini("""{"name":"Chili","servings":4,"servings_stated":false,"ingredients":[{"name":"beef","kcal":1000,"carbs_g":0,"fat_g":80,"protein_g":70},{"name":"beans","kcal":600,"carbs_g":100,"fat_g":4,"protein_g":40}]}""")) { s, u ->
+            val f = GeminiClient(OkHttpClient(), "k", base = u).recipe("1 lb beef, 2 cans beans")!!
+            assertEquals(Macros(400.0, 25.0, 21.0, 27.5), f.perServing); assertTrue("guess" in f.note!!)
+            val b = s.takeRequest().body.readUtf8(); assertTrue("servings_stated" in b && "googleSearch" !in b)
+        }
+        server(gemini("""{"name":"","servings":0,"servings_stated":false,"ingredients":[]}""")) { _, u -> assertNull(GeminiClient(OkHttpClient(), "k", base = u).recipe("hello")) }
+    }
+
+    @Test fun savedMenus() {
+        for (n in listOf("Chipotle", "mcdonald's", "McDonalds on Main St", "chick fil a", "Chick-fil-A", "The Cheesecake Factory", "cheesecake factory", "carls jr", "Rally's", "in n out", "Kentucky Fried Chicken", "TGI Fridays", "T.G.I. Friday's", "Chili's", "Cava", "jimmy johns", "popeyes", "Domino's", "pizza hut", "Buffalo Wild Wings"))
+            assertTrue(LocalFoods.restaurant(n).size >= 4, "$n ${LocalFoods.restaurant(n).size}")
+        for (n in listOf("Joe's Corner Cafe", "Cavalier Grill", "Pizza Palace", "Family Diner", "", "the", "Mod Bistro")) assertTrue(LocalFoods.restaurant(n).isEmpty(), "$n ${LocalFoods.restaurant(n).take(3)}")
+        LocalFoods.restaurant("mcdonalds").let { r -> assertEquals(550.0, r.single { it.name == "Big Mac" }.perServing.kcal); assertTrue("Not checked" in r.first().note!!) }
+        assertTrue(LocalFoods.restaurant("Golden Dragon Chinese").let { r -> r.size >= 4 && r.all { "typical" in it.note!! } })
+        val b = Macros(600.0, 50.0, 22.0, 45.0)
+        for (n in listOf("Chipotle", "mcdonalds", "Cheesecake Factory", "Subway", "Golden Dragon Chinese", "Mario's Italian")) println("$n: " + MenuRanker.rank(LocalFoods.restaurant(n), b).take(4).map { "${it.food.name} ${it.food.total.kcal.toInt()} ${it.fits}" })
+    }
+
     @Test fun geminiWithoutWebSearch() {
         val soup = gemini("""{"foods":[{"name":"Soup","serving":"1","note":"","quantity":1,"kcal":90,"carbs_g":9,"fat_g":2,"protein_g":5}]}""")
         for (refusals in listOf(listOf(429), listOf(400, 400), listOf(400, 429))) MockWebServer().use { s ->

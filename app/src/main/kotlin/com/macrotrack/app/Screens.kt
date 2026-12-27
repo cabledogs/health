@@ -7,6 +7,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -74,6 +75,9 @@ fun TodayScreen(m: AppModel) {
             AddButton("Search", Icons.Default.Search, Modifier.weight(1f)) { m.openSearch() }
             AddButton("Barcode", Icons.Default.QrCodeScanner, Modifier.weight(1f)) { m.overlay = Overlay.Scan(ScanMode.BARCODE) }
             AddButton("Label", Icons.Default.PhotoCamera, Modifier.weight(1f)) { m.overlay = Overlay.Scan(ScanMode.LABEL) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AddButton("Recipe", Icons.AutoMirrored.Filled.MenuBook, Modifier.weight(1f)) { m.overlay = Overlay.RecipeInput }
             AddButton("Manual", Icons.Default.Edit, Modifier.weight(1f)) { m.addByHand() }
         }
 
@@ -108,6 +112,19 @@ private fun FoodRow(name: String, detail: String, t: Macros, modifier: Modifier 
         action()
     }
 
+// ---- Recipes ----
+
+@Composable
+fun RecipeScreen(m: AppModel) {
+    var text by rememberSaveable { mutableStateOf("") }
+    Page("Add a recipe") {
+        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Link or recipe") }, minLines = 6, maxLines = 14)
+        Muted("Paste a link, or the ingredients with how many it serves. You can also tap Share in your browser and choose MacroTrack.")
+        Button({ m.addRecipe(text) }, Modifier.fillMaxWidth(), enabled = text.isNotBlank()) { Text("Get nutrition") }
+        TextButton({ m.overlay = null }) { Text("Back") }
+    }
+}
+
 // ---- Search by name ----
 
 @Composable
@@ -118,10 +135,13 @@ fun SearchScreen(m: AppModel) {
         OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Food or brand") }, placeholder = { Text("Olé Xtreme Wellness") }, singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { m.searchFor(text) }),
             trailingIcon = { IconButton({ m.searchFor(text) }, enabled = text.isNotBlank()) { Icon(Icons.Default.Search, "Search") } })
-        if (s == null) Muted("Finds everyday foods and packaged products by name.")
-        else {
-            if (s.common.isEmpty() && s.products.isEmpty() && s.problem == null) Text("Nothing found for \"${s.text}\". Try fewer words, or scan the barcode.")
+        if (s == null || s.text.isEmpty()) {
+            Muted("Finds everyday foods and packaged products by name.")
+            Results("Logged before", s?.past.orEmpty(), m)
+        } else {
+            if (s.past.isEmpty() && s.common.isEmpty() && s.products.isEmpty() && s.problem == null) Text("Nothing found for \"${s.text}\". Try fewer words, or scan the barcode.")
             s.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Results("Logged before", s.past, m)
             Results("Products", s.products, m)
             Results("Everyday foods", s.common, m)
             if (m.hasServer && !s.webSearched) OutlinedButton(m::searchWeb, Modifier.fillMaxWidth()) { Text("Not here? Search the web") }
@@ -200,10 +220,8 @@ fun EatOutScreen(m: AppModel) {
     var name by rememberSaveable { mutableStateOf(m.restaurant?.name.orEmpty()) }
     var share by rememberSaveable { mutableStateOf(1.0) }
     Page("Eat out") {
-        Muted(if (m.hasServer) "Searches the restaurant's menu for meals that fit what you have left today."
-            else "Covers large US chains in the USDA database. Its menu data dates from 2018, so check anything important with the restaurant. Connect your home server under Goals to search any restaurant's current menu.")
+        Muted("Finds meals at over 50 US chains that fit what you have left today. For other places, include the kind of food, like \"Golden Dragon Chinese\", to see typical dishes.")
         OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Restaurant") }, singleLine = true,
-            supportingText = if (m.hasServer) ({ Text("Add the city for local places") }) else null,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { if (name.isNotBlank()) m.findMeals(name, share) }))
         Text("How much of today's calories can this meal use?")
         Choices(listOf(1.0, 0.5, 1.0 / 3), share, { when (it) { 1.0 -> "All that's left"; 0.5 -> "Half"; else -> "A third" } }) { share = it }
@@ -215,7 +233,7 @@ fun EatOutScreen(m: AppModel) {
 
         m.restaurant?.let { r ->
             Heading(r.name)
-            if (r.results.isEmpty()) Text(if (r.online) "No menu found. Check the spelling or add the city." else "That restaurant isn't in the data on your phone. Your home server can search any restaurant.")
+            if (r.results.isEmpty()) Text(if (r.fromWeb) "No menu found. Check the spelling or add the city." else "That restaurant isn't in the saved menus. Try adding the kind of food, like Mexican, Chinese or Italian.")
             else if (r.results.none { it.fits }) Text("Nothing here fits that budget. These are the closest.")
             r.results.forEachIndexed { i, s ->
                 if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -228,6 +246,10 @@ fun EatOutScreen(m: AppModel) {
                         TextButton({ m.open(s.food) }) { Text("Add") }
                     }
                 }
+            }
+            if (m.hasServer && !r.fromWeb) {
+                OutlinedButton({ m.findMeals(r.name, share, web = true) }, Modifier.fillMaxWidth()) { Text("Search the web with Gemini") }
+                Muted("Works for any restaurant, but probably needs billing turned on for your Gemini key.")
             }
         }
     }

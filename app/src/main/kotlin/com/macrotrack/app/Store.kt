@@ -52,6 +52,11 @@ class Store(context: Context) : SQLiteOpenHelper(context, "macrotrack.db", null,
             Macros(it.getDouble(4), it.getDouble(5), it.getDouble(6), it.getDouble(7)), it.getString(8))
     }
 
+    /** Foods logged before, newest first, so recipes and regular meals can be picked again. */
+    fun pastFoods(text: String) = query("SELECT name,serving,kcal,carbs,fat,protein,source,MAX(id) AS last FROM food GROUP BY name,serving ORDER BY last DESC LIMIT 500") {
+        Food(it.getString(0), it.getString(1), Macros(it.getDouble(2), it.getDouble(3), it.getDouble(4), it.getDouble(5)), source = it.getString(6))
+    }.filter { f -> text.trim().split(Regex("\\s+")).all { f.name.contains(it, ignoreCase = true) } }.take(10)
+
     fun saveExercise(day: LocalDate, name: String, minutes: Double, kcal: Double) {
         writableDatabase.insertOrThrow("exercise", null, ContentValues().apply {
             put("day", day.toEpochDay()); put("name", name); put("minutes", minutes); put("kcal", kcal)

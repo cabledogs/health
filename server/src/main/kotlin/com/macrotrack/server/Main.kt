@@ -49,8 +49,13 @@ class Server(private val gemini: GeminiClient, private val accounts: Accounts, p
                 "/v1/logout" -> { accounts.logout(token); return reply(x, 200, ServerReply()) }
                 "/v1/product" -> json.decodeFromString(ProductRequest.serializer(), body).let { r -> { gemini.product(r.name.take(200)) } }
                 "/v1/meal" -> json.decodeFromString(MealRequest.serializer(), body).let { r -> { gemini.describeMeal(r.text.take(2000)) } }
+                "/v1/recipe" -> json.decodeFromString(RecipeRequest.serializer(), body).let { r -> { listOfNotNull(gemini.recipe(r.text.take(RecipeReader.MAX_TEXT))) } }
                 "/v1/label" -> json.decodeFromString(LabelRequest.serializer(), body).let { r -> { listOfNotNull(gemini.readLabel(r.jpegBase64)) } }
-                "/v1/restaurant" -> json.decodeFromString(RestaurantRequest.serializer(), body).let { r -> { gemini.restaurant(r.name.take(200), r.budget) } }
+                "/v1/restaurant" -> json.decodeFromString(RestaurantRequest.serializer(), body).let { r ->
+                    // Saved menus need no AI, so they don't count toward the daily limit.
+                    if (!r.web) return reply(x, 200, ServerReply(LocalFoods.restaurant(r.name.take(200)))).also { println("$path answered from saved menus") }
+                    ({ gemini.restaurant(r.name.take(200), r.budget) })
+                }
                 else -> return reply(x, 404, ServerReply(error = "The app and server versions don't match."))
             }
             if (!allow()) return reply(x, 429, ServerReply(error = "Your server reached its limit of $dailyLimit AI requests for today."))

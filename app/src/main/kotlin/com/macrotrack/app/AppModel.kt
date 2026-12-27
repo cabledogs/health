@@ -34,6 +34,7 @@ enum class ScanMode { BARCODE, LABEL }
 sealed interface Overlay {
     data class Scan(val mode: ScanMode) : Overlay
     data object Search : Overlay
+    data object RecipeInput : Overlay
     /** [editing] is the id of an entry already in the diary. */
     data class Review(val editing: Long? = null) : Overlay
 }
@@ -44,9 +45,9 @@ data class DayState(val foods: List<FoodEntry> = emptyList(), val exercises: Lis
 }
 
 /** Common foods come from the phone; products from Open Food Facts or the server's web search. */
-data class SearchState(val text: String, val common: List<Food>, val products: List<Food>, val problem: String? = null, val webSearched: Boolean = false)
+data class SearchState(val text: String, val past: List<Food>, val common: List<Food>, val products: List<Food>, val problem: String? = null, val webSearched: Boolean = false)
 
-data class RestaurantState(val name: String, val budget: Macros, val results: List<Suggestion>, val online: Boolean)
+data class RestaurantState(val name: String, val budget: Macros, val results: List<Suggestion>, val fromWeb: Boolean)
 
 class AppModel(app: Application) : AndroidViewModel(app) {
     private val diary = Store(app)
@@ -110,6 +111,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun lookUp(text: String) {
         if (text.isBlank()) return
+        if (RecipeReader.findLink(text) != null) return addRecipe(text)
         run("Looking that up") {
             viaServer { describeMeal(text) }?.let { if (it.isEmpty()) findByName(text) else review(it, ""); return@run }
             val items = MealParser.parse(text)
@@ -124,14 +126,18 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Search by name ----
 
-    fun openSearch() { search = null; overlay = Overlay.Search }
+    fun openSearch() {
+        search = null; overlay = Overlay.Search
+        viewModelScope.launch { val past = withContext(Dispatchers.IO) { diary.pastFoods("") }; if (search == null) search = SearchState("", past, emptyList(), emptyList()) }
+    }
 
     fun searchFor(text: String) { if (text.isNotBlank()) run("Searching") { findByName(text.trim()) } }
 
     private suspend fun findByName(text: String) {
         val common = withContext(Dispatchers.Default) { LocalFoods.search(text) }
         val products = try { withContext(Dispatchers.IO) { Result.success(database.search(text)) } } catch (e: LookupException) { Result.failure(e) }
-        search = SearchState(text, common, products.getOrDefault(emptyList()), products.exceptionOrNull()?.message)
+        val past = withContext(Dispatchers.IO) { diary.pastFoods(text) }
+        search = SearchState(text, past, common, products.getOrDefault(emptyList()), products.exceptionOrNull()?.message)
         overlay = Overlay.Search
     }
 
@@ -143,6 +149,29 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             search = s.copy(products = found + s.products, webSearched = true)
         }
     }
+
+    // ---- Recipes ----
+
+    /** Takes a link, text shared from a browser, or a pasted recipe. */
+    fun addRecipe(input: String) {
+        if (input.isBlank()) return
+        val link = RecipeReader.findLink(input)
+        // A pasted recipe can mention a link, so only short text counts as sharing one.
+        val page = link != null && input.length < link.length + 200
+        run(if (page) "Opening the recipe" else "Working out the recipe") {
+            val recipe = if (page) withContext(Dispatchers.IO) { RecipeReader.fetch(http, link!!) } else null
+            recipe?.published()?.let { return@run review(listOf(it), "") }
+            if (recipe != null) busy = "Working out the recipe"
+            if (!hasServer) {
+                message = if (recipe != null) "That page doesn't list its nutrition. Sign in to your home server under Goals to have it worked out." else "Sign in to your home server under Goals to work out a pasted recipe."
+                return@run
+            }
+            try { review(withContext(Dispatchers.IO) { server.recipe((recipe?.asText() ?: input).take(RecipeReader.MAX_TEXT)) }, "I couldn't find a recipe there. Copy its ingredients and paste them instead.") }
+            catch (e: ServerDownException) { message = "Your server didn't answer, so the recipe couldn't be worked out." }
+        }
+    }
+
+    fun onShared(text: String) { tab = Tab.TODAY; overlay = Overlay.RecipeInput; addRecipe(text) }
 
     fun onBarcode(code: String) {
         overlay = null
@@ -226,17 +255,17 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Restaurants ----
 
-    fun findMeals(name: String, share: Double) {
+    fun findMeals(name: String, share: Double, web: Boolean = false) {
         val left = remaining ?: run { message = "Set up your goals first."; tab = Tab.GOALS; return }
         val budget = left * share
         if (budget.kcal < 100) { message = "There's less than 100 calories left for that meal today."; return }
         val safe = Macros(budget.kcal, budget.carbs.coerceAtLeast(0.0), budget.fat.coerceAtLeast(0.0), budget.protein.coerceAtLeast(0.0))
-        run(if (hasServer) "Searching the menu. This can take a minute or two" else "Checking the menu") {
-            val onPhone = withContext(Dispatchers.Default) { LocalFoods.restaurant(name) }
-            val online = try { viaServer { restaurant(name, safe) } }
-                catch (e: LookupException) { if (onPhone.isEmpty()) throw e; message = "${e.message} Showing the menu saved on your phone."; null }
-            val menu = online ?: onPhone
-            restaurant = RestaurantState(name.trim(), safe, MenuRanker.rank(menu, safe), online != null)
+        run(if (web) "Searching the web. This can take a minute or two" else "Checking the menu") {
+            val online = viaServer { restaurant(name, safe, web) }
+            if (web && online == null) return@run
+            // The server may hold newer menus than the phone, but either can answer.
+            val menu = online?.ifEmpty { null } ?: if (web) emptyList() else withContext(Dispatchers.Default) { LocalFoods.restaurant(name) }
+            restaurant = RestaurantState(name.trim(), safe, MenuRanker.rank(menu, safe), web)
         }
     }
 

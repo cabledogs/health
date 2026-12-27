@@ -84,7 +84,13 @@ claim them. See https://ai.google.dev/gemini-api/docs/pricing for free limits an
 label photos included, to improve its products. `DAILY_LIMIT` caps requests per day. This server stores no meals or photos.
 
 **Web search.** Google appears to leave web search out of the free API tier for this model. Without billing, label photos and spoken meals still work,
-restaurant suggestions use the menus saved on the phone, and "Search the web" shows an error.
+restaurants use the saved menus described below, and the "Search the web" buttons show an error.
+
+**Recipes.** The phone opens recipe links itself and uses the nutrition the page publishes. Pasted recipes, and pages without nutrition,
+come here to be estimated by Gemini; that doesn't use web search.
+
+**Restaurants.** The server answers from saved menus for over 50 US chains without using Gemini. Gemini is only asked when someone taps
+"Search the web with Gemini".
 
 **Model.** The default is `gemini-3.8-flash`. To use another, set `GEMINI_MODEL` in `.env` (or add it as a line in `key.env` on Unraid)
 and recreate the container.

@@ -39,7 +39,7 @@ class ServerTest {
         val c = client(login().token)
         assertEquals("Eggs", c.describeMeal("eggs").single().name)
         assertEquals("Soup", c.readLabel("QUJD")!!.name)
-        assertEquals(45.0, c.restaurant("Chipotle", Macros(600.0, 50.0, 20.0, 40.0)).single().perServing.protein)
+        assertEquals(45.0, c.restaurant("Chipotle", Macros(600.0, 50.0, 20.0, 40.0), web = true).single().perServing.protein)
         assertEquals("Wrap", c.product("Olé Xtreme").single().name)
         google.takeRequest()
         val label = google.takeRequest()
@@ -49,6 +49,19 @@ class ServerTest {
         // The fifth request is over the limit of four.
         assertTrue("limit" in assertFailsWith<LookupException> { c.describeMeal("more") }.message!!)
         assertEquals(4, google.requestCount)
+    }
+
+    @Test fun savedMenusNeedNoGemini() {
+        val c = client(login().token)
+        repeat(6) { assertTrue(c.restaurant("Chipotle", Macros(), web = false).size > 40) }
+        assertEquals(0, c.restaurant("Joe's Corner Cafe", Macros(), web = false).size)
+        assertEquals(0, google.requestCount)
+    }
+
+    @Test fun recipes() {
+        google.enqueue(answer("not a recipe"))
+        assertEquals(0, client(login().token).recipe("hello").size)
+        assertTrue("servings_stated" in google.takeRequest().body.readUtf8())
     }
 
     @Test fun refusesStrangers() {
