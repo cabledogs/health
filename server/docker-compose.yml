@@ -10,7 +10,7 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY}
       GEMINI_MODEL: ${GEMINI_MODEL:-}
       DAILY_LIMIT: ${DAILY_LIMIT:-100}
-    # Holds the access code and certificate. Deleting it means setting up the app's server connection again.
+    # Holds the accounts. Deleting it means creating them again.
     volumes: ["data:/data"]
 volumes:
   data:

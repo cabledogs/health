@@ -26,4 +26,4 @@ data class Food(
     val total get() = perServing * quantity
 }
 
-class LookupException(message: String, cause: Throwable? = null) : Exception(message, cause)
+open class LookupException(message: String, cause: Throwable? = null) : Exception(message, cause)

@@ -125,6 +125,33 @@ class CoreTest {
         assertNull(LocalFoods.lookup(I(1.0, null, "zxqv")))
     }
 
+    @Test fun searchByName() {
+        val n = """"nutriments":{"energy-kcal_serving":60,"energy-kcal_100g":143,"carbohydrates_serving":17,"fat_serving":2,"proteins_serving":5}"""
+        server("""{"products":[{"brands":"OLE Mexican Foods","product_name":"Xtreme Wellness! Wraps","serving_size":"1 tortilla (42 g)",$n},{"brands":"Olé","product_name":"Ole Xtreme Nacho",$n},{"brands":"Ole","product_name":"No data","nutriments":{}},{"product_name":"",$n}]}""") { s, u ->
+            val r = FoodDatabase(OkHttpClient(), u, u).search("Olé Xtreme")
+            assertEquals(listOf("OLE Mexican Foods Xtreme Wellness! Wraps", "Ole Xtreme Nacho"), r.map { it.name })
+            assertEquals(60.0, r[0].perServing.kcal); assertEquals("1 tortilla (42 g)", r[0].serving)
+            assertEquals("Olé Xtreme", s.takeRequest().requestUrl!!.queryParameter("search_terms"))
+        }
+        val product = """{"products":[{"product_name":"Wrap",$n}]}"""
+        val usda = """{"foods":[{"description":"WRAP, HIGH FIBER","brandName":"XTREME","servingSize":45,"servingSizeUnit":"g","foodNutrients":[{"nutrientId":1008,"value":133}]}]}"""
+        fun answers(vararg a: Pair<Int, String>) = MockWebServer().use { s ->
+            a.forEach { s.enqueue(MockResponse().setResponseCode(it.first).setBody(it.second)) }; s.start()
+            val u = s.url("/").toString().trimEnd('/')
+            runCatching { FoodDatabase(OkHttpClient(), u, u, retryMillis = 0).search("Olé wrap") }.also { assertEquals(a.size, s.requestCount) }
+        }
+        // A brief 503 is retried; when it lasts, or nothing matches, USDA is asked.
+        assertEquals("Wrap", answers(503 to "", 200 to product).getOrThrow().single().name)
+        assertEquals("USDA", answers(503 to "", 503 to "", 503 to "", 200 to usda).getOrThrow().single().source)
+        assertEquals("USDA", answers(200 to """{"products":[]}""", 200 to usda).getOrThrow().single().source)
+        assertTrue("busy" in answers(503 to "", 503 to "", 503 to "", 429 to "").exceptionOrNull()!!.message!!)
+        assertEquals(0, answers(200 to """{"products":[]}""", 429 to "").getOrThrow().size)
+        assertTrue(LocalFoods.search("Olé Xtreme").isEmpty())
+        assertTrue(LocalFoods.search("banana").first().name.startsWith("Banana"))
+        assertTrue(LocalFoods.search("chicken soup").let { r -> r.isNotEmpty() && r.all { "chicken" in it.name.lowercase() } })
+        assertTrue(LocalFoods.search("sautéed jalapeño").size + LocalFoods.search("jalapeño").size > 0)
+    }
+
     @Test fun restaurants() {
         val mc = LocalFoods.restaurant("mcdonalds")
         assertTrue(mc.size > 30)

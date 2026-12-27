@@ -87,10 +87,10 @@ class Prefs(context: Context) {
     var minutesGoal get() = p.getInt("minutesGoal", 150); set(v) = p.edit { putInt("minutesGoal", v) }
     var eatBack get() = p.getBoolean("eatBack", false); set(v) = p.edit { putBoolean("eatBack", v) }
     var serverAddress get() = p.getString("server", null).orEmpty(); set(v) = p.edit { putString("server", v) }
-    var serverPin get() = p.getString("serverPin", null).orEmpty(); set(v) = p.edit { putString("serverPin", v) }
-    var serverCode get() = secret("serverCode"); set(v) = setSecret("serverCode", v)
+    var serverUser get() = p.getString("serverUser", null).orEmpty(); set(v) = p.edit { putString("serverUser", v) }
+    var serverToken get() = secret("serverToken"); set(v) = setSecret("serverToken", v)
 
-    /** The access code is encrypted with a key that never leaves the phone's secure storage. */
+    /** The sign-in token is encrypted with a key that never leaves the phone's secure storage. */
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getKey("secrets", null) as? SecretKey)?.let { return it }

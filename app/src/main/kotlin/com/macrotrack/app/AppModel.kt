@@ -33,6 +33,7 @@ enum class ScanMode { BARCODE, LABEL }
 
 sealed interface Overlay {
     data class Scan(val mode: ScanMode) : Overlay
+    data object Search : Overlay
     /** [editing] is the id of an entry already in the diary. */
     data class Review(val editing: Long? = null) : Overlay
 }
@@ -42,6 +43,9 @@ data class DayState(val foods: List<FoodEntry> = emptyList(), val exercises: Lis
     val burned get() = exercises.sumOf { it.kcal }
 }
 
+/** Common foods come from the phone; products from Open Food Facts or the server's web search. */
+data class SearchState(val text: String, val common: List<Food>, val products: List<Food>, val problem: String? = null, val webSearched: Boolean = false)
+
 data class RestaurantState(val name: String, val budget: Macros, val results: List<Suggestion>, val online: Boolean)
 
 class AppModel(app: Application) : AndroidViewModel(app) {
@@ -49,7 +53,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private val prefs = Prefs(app)
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     private val database = FoodDatabase(http)
-    private val server = ServerClient(http, { serverAddress }, { serverCode }, { prefs.serverPin })
+    private val server = ServerClient(http, { serverAddress }, { serverToken })
 
     var tab by mutableStateOf(Tab.TODAY)
     var overlay by mutableStateOf<Overlay?>(null)
@@ -59,6 +63,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var busy by mutableStateOf<String?>(null); private set
     var message by mutableStateOf<String?>(null)
     val drafts = mutableStateListOf<Food>()
+    var search by mutableStateOf<SearchState?>(null); private set
     var restaurant by mutableStateOf<RestaurantState?>(null); private set
 
     var profile by mutableStateOf(prefs.profile); private set
@@ -69,13 +74,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var minutesGoal by mutableStateOf(prefs.minutesGoal); private set
     var eatBack by mutableStateOf(prefs.eatBack); private set
     var serverAddress by mutableStateOf(prefs.serverAddress); private set
-    var serverCode by mutableStateOf(prefs.serverCode); private set
+    var serverUser by mutableStateOf(prefs.serverUser); private set
+    private var serverToken by mutableStateOf(prefs.serverToken)
 
     private var job: Job? = null
 
     init { refresh() }
 
-    val hasServer get() = serverAddress.isNotBlank()
+    val hasServer get() = serverAddress.isNotBlank() && serverToken.isNotBlank()
 
     /** Today's targets, raised in proportion when the user eats back exercise calories. */
     val target: Macros? get() = plan?.target?.let { if (eatBack && it.kcal > 0) it * ((it.kcal + state.burned) / it.kcal) else it }
@@ -105,12 +111,36 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun lookUp(text: String) {
         if (text.isBlank()) return
         run("Looking that up") {
-            viaServer { describeMeal(text) }?.let { return@run review(it, NO_FOOD) }
+            viaServer { describeMeal(text) }?.let { if (it.isEmpty()) findByName(text) else review(it, ""); return@run }
             val items = MealParser.parse(text)
             val found = withContext(Dispatchers.Default) { items.map { it to LocalFoods.lookup(it) } }
             val missed = found.filter { it.second == null }.map { it.first.food }
-            review(found.mapNotNull { it.second }, if (items.isEmpty()) NO_FOOD else "Nothing found for ${missed.joinToString()}.")
-            if (missed.isNotEmpty() && drafts.isNotEmpty() && overlay is Overlay.Review) message = "Nothing found for ${missed.joinToString()}. Add it by hand if needed."
+            // Brands aren't in the phone's own list, so a miss goes to the product search.
+            if (missed.size == found.size) { findByName(missed.singleOrNull() ?: text); return@run }
+            review(found.mapNotNull { it.second }, "")
+            if (missed.isNotEmpty()) message = "Nothing found for ${missed.joinToString()}. Use Search to add it."
+        }
+    }
+
+    // ---- Search by name ----
+
+    fun openSearch() { search = null; overlay = Overlay.Search }
+
+    fun searchFor(text: String) { if (text.isNotBlank()) run("Searching") { findByName(text.trim()) } }
+
+    private suspend fun findByName(text: String) {
+        val common = withContext(Dispatchers.Default) { LocalFoods.search(text) }
+        val products = try { withContext(Dispatchers.IO) { Result.success(database.search(text)) } } catch (e: LookupException) { Result.failure(e) }
+        search = SearchState(text, common, products.getOrDefault(emptyList()), products.exceptionOrNull()?.message)
+        overlay = Overlay.Search
+    }
+
+    fun searchWeb() {
+        val s = search ?: return
+        run("Searching the web") {
+            val found = viaServer { product(s.text) } ?: return@run
+            if (found.isEmpty()) message = "The web search found no published nutrition for that."
+            search = s.copy(products = found + s.products, webSearched = true)
         }
     }
 
@@ -172,21 +202,26 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun changeMetric(v: Boolean) { metric = v; prefs.metric = v }
 
-    fun saveServer(typed: String, code: String) {
-        val address = typed.trim()
-        if (address.isNotEmpty() && ServerClient.parseAddress(address)?.isHttps != true) { message = "Enter your server's DNS name, like health.hurm.cloud."; return }
-        if (address.isEmpty()) { store("", "", ""); message = "Server removed"; return }
-        run("Connecting to your server") {
+    fun signIn(typed: String, username: String, password: String) {
+        if (ServerClient.parseAddress(typed)?.isHttps != true) { message = "Enter your server's DNS name, like health.hurm.cloud."; return }
+        run("Signing in") {
             try {
-                val c = withContext(Dispatchers.IO) { ServerClient.connect(http, address, code.trim()) }
-                message = if (store(c.address, code.trim(), c.pin)) "Connected to your server" else "This phone's secure storage isn't available, so the code wasn't saved."
-            } catch (e: ServerDownException) { message = "The server didn't answer, so nothing was saved. Check that it's running and that your proxy points to port 1987." }
+                val s = withContext(Dispatchers.IO) { ServerClient.login(http, typed, username, password) }
+                message = if (store(s.address, username.trim(), s.token)) "Signed in" else "This phone's secure storage isn't available, so the sign-in wasn't saved."
+            } catch (e: ServerDownException) { message = "The server didn't answer. Check that it's running and that Nginx Proxy Manager points to port 1987." }
         }
     }
 
-    private fun store(address: String, code: String, pin: String): Boolean = runCatching {
-        prefs.serverCode = code; prefs.serverAddress = address; prefs.serverPin = pin
-        serverAddress = address; serverCode = code
+    fun signOut() {
+        val old = ServerClient(http, serverAddress.let { a -> { a } }, serverToken.let { t -> { t } })
+        store(serverAddress, serverUser, "")
+        // Best effort: the phone forgets the sign-in either way.
+        viewModelScope.launch(Dispatchers.IO) { runCatching { old.logout() } }
+    }
+
+    private fun store(address: String, user: String, token: String): Boolean = runCatching {
+        prefs.serverToken = token; prefs.serverAddress = address; prefs.serverUser = user
+        serverAddress = address; serverUser = user; serverToken = token
     }.isSuccess
 
     // ---- Restaurants ----
@@ -244,5 +279,4 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         return Base64.encodeToString(ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray(), Base64.NO_WRAP)
     }
 
-    private companion object { const val NO_FOOD = "I didn't catch a food in that. Try again, like \"two eggs and toast\"." }
 }

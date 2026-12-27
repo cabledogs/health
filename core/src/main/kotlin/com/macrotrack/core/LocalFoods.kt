@@ -29,7 +29,7 @@ object LocalFoods {
 
     private val ignore = setOf("a", "an", "the", "of", "with", "and", "or", "as", "to", "in", "on", "from", "for", "made", "ns", "nfs", "my", "some", "type")
 
-    private fun tokens(s: String) = s.lowercase().replace("'", "").split(Regex("[^a-z0-9%]+")).filter { it.isNotEmpty() && it !in ignore }.map(::singular)
+    private fun tokens(s: String) = s.lowercase().unaccented().replace("'", "").split(Regex("[^a-z0-9%]+")).filter { it.isNotEmpty() && it !in ignore }.map(::singular)
     private fun singular(w: String) = when {
         w.length <= 3 || w.endsWith("ss") || w.endsWith("us") -> w
         w.endsWith("ies") && w.length > 4 -> w.dropLast(3) + "y"
@@ -59,21 +59,25 @@ object LocalFoods {
     private val plain = setOf("raw", "whole", "cooked", "regular", "plain", "brewed")
 
     private fun expand(food: String): String {
-        var t = " " + food.lowercase().replace("-", " ") + " "
+        var t = " " + food.lowercase().unaccented().replace("-", " ") + " "
         for ((k, v) in aliases) if (" $k " in t) { t = t.replaceFirst(" $k ", " $v "); break }
         return t
     }
 
-    private fun best(food: String): Entry? {
+    private fun best(food: String) = ranked(food, all = false).firstOrNull()
+
+    /** Common foods that match every word, best first. */
+    fun search(text: String, limit: Int = 8): List<Food> = ranked(text, all = true).take(limit).map { food(it, SpokenItem(1.0, null, text.trim())) }
+
+    private fun ranked(food: String, all: Boolean): List<Entry> {
         val q = tokens(expand(food)).distinct()
-        if (q.isEmpty()) return null
+        if (q.isEmpty()) return emptyList()
         val known = q.filter { w -> data.first.any { w in it.all } }
         // A brand or an odd word may be unknown, but most of the request has to match.
-        if (known.size * 2 <= q.size && q.size > 1 || known.isEmpty()) return null
-        var top: Entry? = null; var topScore = Double.NEGATIVE_INFINITY
-        for (e in data.first) {
+        if (known.size * 2 <= q.size && q.size > 1 || known.isEmpty() || (all && known.size < q.size)) return emptyList()
+        return data.first.mapNotNull { e ->
             val hit = known.count { it in e.all }
-            if (hit * 2 <= known.size && known.size > 1 || hit == 0) continue
+            if (hit * 2 <= known.size && known.size > 1 || hit == 0 || (all && hit < known.size)) return@mapNotNull null
             var s = 6.0 * hit / known.size
             if (e.all.first() in known) s += 1.0
             if (e.head.isNotEmpty() && e.head.last() in known) s += 0.5
@@ -82,13 +86,13 @@ object LocalFoods {
             s -= 0.7 * e.all.toSet().count { it in unusual && it !in known }
             if (e.generic) s += 0.5
             if (e.all.any { it in plain && it !in known }) s += 0.25
-            if (s > topScore) { topScore = s; top = e }
-        }
-        return top?.takeIf { topScore > 2.0 }
+            (e to s).takeIf { s > 2.0 }
+        }.sortedByDescending { it.second }.map { it.first }
     }
 
-    fun lookup(item: SpokenItem): Food? {
-        val e = best(item.food) ?: return null
+    fun lookup(item: SpokenItem): Food? = best(item.food)?.let { food(it, item) }
+
+    private fun food(e: Entry, item: SpokenItem): Food {
         fun make(label: String, grams: Double, qty: Double, note: String? = null) = Food(e.name.nice(), label, e.per100 * (grams / 100), qty, "USDA", note)
         fun Portion.food(qty: Double = item.quantity) = make(label.nice(), grams, qty)
 

@@ -14,11 +14,12 @@ internal fun JsonElement?.str() = (this as? JsonPrimitive)?.contentOrNull
 /** Open Food Facts sends some numbers as strings. */
 internal fun JsonElement?.num() = (this as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
 
-/** Barcode lookups: Open Food Facts first, then USDA's branded foods. */
+/** Packaged products by barcode or name from Open Food Facts, with USDA's branded foods as a second source for barcodes. */
 class FoodDatabase(
     private val http: OkHttpClient,
     private val offBase: String = "https://world.openfoodfacts.org",
     private val usdaBase: String = "https://api.nal.usda.gov",
+    private val retryMillis: Long = 1500,
 ) {
     // ---- Barcodes ----
 
@@ -39,7 +40,37 @@ class FoodDatabase(
         val url = "$offBase/api/v2/product/$code".toHttpUrl().newBuilder()
             .addQueryParameter("fields", "product_name,brands,serving_size,serving_quantity,nutriments").build()
         val body = get(Request.Builder().url(url), notFoundIsNull = true) ?: return null
-        val p = body["product"].obj() ?: return null
+        return body["product"].obj()?.let { product(it, "Product $code") }
+    }
+
+    /**
+     * Products whose name or brand matches, in the database's order. Open Food Facts often answers a search with a brief 503,
+     * so it gets two more tries before USDA is asked instead.
+     */
+    fun search(text: String): List<Food> {
+        var problem: LookupException? = null
+        for (attempt in 0..2) {
+            try { searchOpenFoodFacts(text).let { if (it.isNotEmpty()) return it }; problem = null; break }
+            catch (e: BusyException) { problem = e; if (attempt < 2) Thread.sleep(retryMillis) }
+            catch (e: LookupException) { problem = e; break }
+        }
+        val usda = runCatching { search(text.trim().unaccented(), "Branded", 25, allWords = true).map(::branded) }.getOrDefault(emptyList())
+        if (usda.isEmpty() && problem != null) throw problem
+        return usda.distinctBy { Triple(it.name.squash(), it.serving, it.perServing) }
+    }
+
+    private class BusyException(message: String) : LookupException(message)
+
+    private fun searchOpenFoodFacts(text: String): List<Food> {
+        val url = "$offBase/cgi/search.pl".toHttpUrl().newBuilder()
+            .addQueryParameter("search_terms", text.trim()).addQueryParameter("search_simple", "1").addQueryParameter("action", "process")
+            .addQueryParameter("json", "1").addQueryParameter("page_size", "30")
+            .addQueryParameter("fields", "product_name,brands,serving_size,serving_quantity,nutriments").build()
+        return get(Request.Builder().url(url))?.get("products").arr().mapNotNull { it.obj()?.let { p -> product(p, null) } }
+            .distinctBy { Triple(it.name.squash(), it.serving, it.perServing) }
+    }
+
+    private fun product(p: JsonObject, unnamed: String?): Food? {
         val n = p["nutriments"].obj() ?: return null
         fun macros(suffix: String): Macros? {
             val kcal = n["energy-kcal_$suffix"].num() ?: n["energy_$suffix"].num()?.let { it / 4.184 } ?: return null
@@ -48,8 +79,9 @@ class FoodDatabase(
         val per100 = macros("100g")
         val grams = p["serving_quantity"].num()?.takeIf { it > 0 }
         val serving = macros("serving") ?: if (per100 != null && grams != null) per100 * (grams / 100) else null
-        val name = listOfNotNull(p["brands"].str()?.substringBefore(',')?.trim(), p["product_name"].str())
-            .filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Product $code" }
+        val brand = p["brands"].str()?.substringBefore(',')?.trim().orEmpty()
+        val title = p["product_name"].str()?.trim().orEmpty()
+        val name = (if (title.squash().startsWith(brand.squash())) title else "$brand $title").trim().ifBlank { unnamed } ?: return null
         return when {
             serving != null -> Food(name, p["serving_size"].str()?.ifBlank { null } ?: grams?.let { "${Numbers.trim(it)} g" } ?: "1 serving",
                 serving, source = "Open Food Facts")
@@ -79,10 +111,10 @@ class FoodDatabase(
 
     // ---- Plumbing ----
 
-    private fun search(query: String, types: String, size: Int): List<JsonObject> {
+    private fun search(query: String, types: String, size: Int, allWords: Boolean = false): List<JsonObject> {
         val url = "$usdaBase/fdc/v1/foods/search".toHttpUrl().newBuilder()
             .addQueryParameter("query", query).addQueryParameter("dataType", types)
-            .addQueryParameter("pageSize", "$size").build()
+            .addQueryParameter("pageSize", "$size").addQueryParameter("requireAllWords", "$allWords").build()
         return get(usda(url.toString()))?.get("foods").arr().mapNotNull { it.obj() }
     }
 
@@ -104,6 +136,7 @@ class FoodDatabase(
                 val text = r.body?.string().orEmpty()
                 if (r.code == 404 && notFoundIsNull) return null
                 if (r.code == 429) throw LookupException("The food database is busy. Try again later, or take a photo of the label.")
+                if (r.code >= 500) throw BusyException("The food database is busy. Try again shortly.")
                 if (!r.isSuccessful) throw LookupException("The food database had a problem (${r.code}). Try again shortly.")
                 return json.parseToJsonElement(text)
             }
@@ -115,7 +148,8 @@ class FoodDatabase(
     }
 }
 
-internal fun String.squash() = lowercase().filter { it.isLetterOrDigit() }
+internal fun String.unaccented() = java.text.Normalizer.normalize(this, java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+internal fun String.squash() = lowercase().unaccented().filter { it.isLetterOrDigit() }
 
 /** USDA shouts brand names in capitals. */
 internal fun String.tidy(): String = split(" ").filter { it.isNotEmpty() }.joinToString(" ") { w ->

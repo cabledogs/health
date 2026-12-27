@@ -23,8 +23,14 @@ class GeminiClient(
     fun describeMeal(text: String): List<Food> = foods(ask(
         "Work out the foods in this spoken meal log and estimate nutrition for each. Speech recognition may have misheard words. " +
             "Give nutrition per serving, and set quantity to the number of servings eaten. Use label or published values for named brands " +
-            "and restaurants, and typical US portions when no amount is given. Return an empty list if no food is mentioned.\n\n" +
-            "<spoken_log>\n$text\n</spoken_log>", "LOW"), "Gemini estimate")
+            "and restaurants, and typical US portions when no amount is given. Search the web for any brand or restaurant item you aren't sure of. Return an empty list if no food is mentioned.\n\n" +
+            "<spoken_log>\n$text\n</spoken_log>", "LOW", search = true), "Gemini estimate")
+
+    fun product(name: String): List<Food> = foods(ask(
+        "Search the web for the nutrition label of the food below. If several varieties or sizes match, return up to 8 of them, the closest first. " +
+            "Give values for one serving exactly as published, with the brand in the name and quantity 1. In note, say where the numbers come from. " +
+            "Never guess numbers: return an empty list if you can't find published nutrition.\n\n<food>\n$name\n</food>",
+        "LOW", search = true), "Gemini web search")
 
     fun readLabel(jpegBase64: String): Food? = foods(ask(
         "Read this nutrition label. Return one food with the values for one serving exactly as printed, quantity 1. If the product name " +

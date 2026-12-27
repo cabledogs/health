@@ -71,9 +71,10 @@ fun TodayScreen(m: AppModel) {
                 else IconButton(::submit) { Icon(Icons.AutoMirrored.Filled.Send, "Look it up") }
             })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AddButton("Search", Icons.Default.Search, Modifier.weight(1f)) { m.openSearch() }
             AddButton("Barcode", Icons.Default.QrCodeScanner, Modifier.weight(1f)) { m.overlay = Overlay.Scan(ScanMode.BARCODE) }
             AddButton("Label", Icons.Default.PhotoCamera, Modifier.weight(1f)) { m.overlay = Overlay.Scan(ScanMode.LABEL) }
-            AddButton("By hand", Icons.Default.Edit, Modifier.weight(1f)) { m.addByHand() }
+            AddButton("Manual", Icons.Default.Edit, Modifier.weight(1f)) { m.addByHand() }
         }
 
         Heading("Eaten")
@@ -89,8 +90,8 @@ fun TodayScreen(m: AppModel) {
 
 @Composable
 private fun AddButton(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) =
-    FilledTonalButton(onClick, modifier, contentPadding = PaddingValues(8.dp, 14.dp)) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(icon, null); Text(label) }
+    FilledTonalButton(onClick, modifier, contentPadding = PaddingValues(4.dp, 14.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(icon, null); Text(label, maxLines = 1) }
     }
 
 @Composable
@@ -106,6 +107,38 @@ private fun FoodRow(name: String, detail: String, t: Macros, modifier: Modifier 
         }
         action()
     }
+
+// ---- Search by name ----
+
+@Composable
+fun SearchScreen(m: AppModel) {
+    val s = m.search
+    var text by remember(s?.text) { mutableStateOf(s?.text.orEmpty()) }
+    Page("Search foods") {
+        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Food or brand") }, placeholder = { Text("Olé Xtreme Wellness") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { m.searchFor(text) }),
+            trailingIcon = { IconButton({ m.searchFor(text) }, enabled = text.isNotBlank()) { Icon(Icons.Default.Search, "Search") } })
+        if (s == null) Muted("Finds everyday foods and packaged products by name.")
+        else {
+            if (s.common.isEmpty() && s.products.isEmpty() && s.problem == null) Text("Nothing found for \"${s.text}\". Try fewer words, or scan the barcode.")
+            s.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Results("Products", s.products, m)
+            Results("Everyday foods", s.common, m)
+            if (m.hasServer && !s.webSearched) OutlinedButton(m::searchWeb, Modifier.fillMaxWidth()) { Text("Not here? Search the web") }
+        }
+        TextButton({ m.overlay = null }) { Text("Back") }
+    }
+}
+
+@Composable
+private fun Results(title: String, foods: List<Food>, m: AppModel) {
+    if (foods.isEmpty()) return
+    Heading(title)
+    foods.forEachIndexed { i, f ->
+        if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        FoodRow(f.name, f.serving, f.total, Modifier.clickable(onClickLabel = "Choose") { m.open(f) })
+    }
+}
 
 // ---- Confirm and edit ----
 
@@ -350,13 +383,22 @@ private fun PlanSummary(m: AppModel, p: Plan, who: Profile) {
 
 @Composable
 private fun HomeServer(m: AppModel) {
-    var address by remember { mutableStateOf(m.serverAddress.removeSuffix(":443").ifBlank { "health.hurm.cloud" }) }
-    var code by remember { mutableStateOf(m.serverCode) }
     Heading("Home server")
-    Muted("Your server reads label photos, understands free-form descriptions and searches restaurant menus. It sends those to Google Gemini using your key. Without it, the app uses the data on your phone.")
-    OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), label = { Text("Server address") }, placeholder = { Text("health.hurm.cloud") }, singleLine = true,
+    if (m.hasServer) {
+        Text("Signed in as ${m.serverUser} at ${m.serverAddress.removeSuffix(":443")}")
+        Muted("Your server sends what you say, label photos and restaurant searches to Google Gemini using your key.")
+        OutlinedButton(m::signOut) { Text("Sign out") }
+        return
+    }
+    var address by remember { mutableStateOf(m.serverAddress.removeSuffix(":443").ifBlank { "health.hurm.cloud" }) }
+    var user by remember { mutableStateOf(m.serverUser) }
+    var password by remember { mutableStateOf("") }
+    Muted("Your server reads label photos, understands free-form descriptions and searches the web for foods and restaurant menus. It sends those to Google Gemini using your key. Without it, the app uses the data on your phone and Open Food Facts.")
+    OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), label = { Text("Server address") }, singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
-    OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), label = { Text("Access code") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+    OutlinedTextField(user, { user = it }, Modifier.fillMaxWidth(), label = { Text("Username") }, singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false))
+    OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-    OutlinedButton({ m.saveServer(address, code) }) { Text("Save and test") }
+    Button({ m.signIn(address, user, password) }, enabled = address.isNotBlank() && user.isNotBlank() && password.isNotBlank()) { Text("Sign in") }
 }

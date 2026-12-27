@@ -90,6 +90,15 @@ class AppTest {
         assertEquals(2, m.drafts.size)
         shot("7-spoken")
         rule.onNodeWithText("Cancel").performScrollTo().performClick()
+        // With no network here, everyday foods still show, along with the reason products don't.
+        rule.onNodeWithText("Search").performScrollTo().performClick()
+        rule.onNodeWithText("Food or brand").performTextInput("banana")
+        rule.onNodeWithContentDescription("Search").performClick()
+        rule.waitUntil(30000) { rule.onAllNodesWithText("Everyday foods").fetchSemanticsNodes().isNotEmpty() }
+        shot("8-search")
+        rule.onAllNodesWithText("Banana, raw", substring = true)[0].performScrollTo().performClick()
+        waitFor("Check and add")
+        rule.onNodeWithText("Cancel").performScrollTo().performClick()
         rule.onNodeWithContentDescription("Delete Oatmeal").performScrollTo().performClick()
         rule.waitUntil(5000) { rule.waitForIdle(); m.state.foods.isEmpty() }
     }
