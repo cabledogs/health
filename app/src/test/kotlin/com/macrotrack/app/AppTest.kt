@@ -203,6 +203,50 @@ class AppTest {
         }
     }
 
+    @Test fun quickAdd() {
+        val app = RuntimeEnvironment.getApplication() as Application
+        val m = AppModel(app)
+        rule.setContent { MacroTheme(m.accent, m.brightness) { App(m) } }
+        fun until(ok: () -> Boolean) = rule.waitUntil(5000) { rule.waitForIdle(); ok() }
+        // Coffee and its half and half become one button.
+        rule.onNodeWithText("New button").performScrollTo().performClick()
+        rule.onNodeWithText("What do you have a lot?").performTextInput("I had a coffee with a splash of half and half")
+        rule.onNodeWithText("Next").performClick()
+        waitFor("Quick add button")
+        assertEquals("Coffee with a splash of half and half", m.quickName); assertEquals(2, m.drafts.size)
+        shot("15-quick-review")
+        rule.onNodeWithText("Save button").performScrollTo().performClick()
+        val name = "Coffee with a splash of half and half"
+        waitFor(name)
+        rule.onNodeWithText(name).performScrollTo().performClick()
+        until { m.state.foods.size == 2 }
+        assertEquals(m.quick.single().total.kcal, m.state.eaten.kcal, 0.01)
+        rule.onNodeWithText("Undo").performScrollTo().performClick(); until { m.state.foods.isEmpty() }
+        // Something eaten on two days shows up by itself, in the amount had last.
+        val store = Store(app); val today = java.time.LocalDate.now()
+        val egg = Food("Boiled egg", "1 egg", Macros(78.0, 0.6, 5.3, 6.3), 3.0, "USDA")
+        store.saveFood(today.minusDays(2), egg); store.saveFood(today.minusDays(2), egg.copy(name = "Birthday cake")); rule.runOnIdle { m.refresh() }
+        rule.waitForIdle(); assertEquals(1, m.quick.size)
+        store.saveFood(today.minusDays(1), egg.copy(quantity = 2.0)); rule.runOnIdle { m.refresh() }
+        waitFor("2 × Boiled egg"); assertEquals(listOf(name, "Boiled egg"), m.quick.map { it.name })
+        // A star in the diary makes a button, and it survives a restart.
+        rule.runOnIdle { m.quickAdd(m.quick[1]) }; until { m.state.foods.size == 1 }
+        rule.runOnIdle { m.showDay(today.minusDays(2)) }; until { m.state.foods.size == 2 }
+        rule.onNodeWithContentDescription("Add Birthday cake to Quick add").performScrollTo().performClick(); until { m.quick.size == 3 }
+        rule.runOnIdle { m.showDay(today) }; until { m.state.foods.size == 1 }
+        rule.runOnIdle { m.message = null }
+        shot("16-quick")
+        AppModel(app).let { again -> until { again.quick.map { it.name } == listOf(name, "Birthday cake", "Boiled egg") } }
+        // Removed ones stay away, even when eaten often, and a changed one keeps its place.
+        rule.onNodeWithText("Edit").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Remove Boiled egg").performScrollTo().performClick(); until { m.quick.size == 2 }
+        shot("17-quick-edit")
+        rule.onNodeWithText(name).performScrollTo().performClick()
+        rule.onNodeWithText("Button name").performTextReplacement("Morning coffee")
+        rule.onNodeWithText("Save button").performScrollTo().performClick()
+        until { m.quick.map { it.name } == listOf("Morning coffee", "Birthday cake") }
+    }
+
     @Test fun colorsAreReadable() {
         fun contrast(a: androidx.compose.ui.graphics.Color, b: androidx.compose.ui.graphics.Color): Float {
             val (hi, lo) = listOf(a.luminance(), b.luminance()).sortedDescending()

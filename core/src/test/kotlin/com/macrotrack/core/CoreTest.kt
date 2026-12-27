@@ -106,6 +106,12 @@ class CoreTest {
         assertTrue(LabelParser.read(emptyList()).missing.size == 4)
     }
 
+    @Test fun splash() {
+        val foods = MealParser.parse("coffee with a splash of half and half").map { LocalFoods.sure(it)!! }
+        assertEquals(listOf("Coffee", "Cream, half and half"), foods.map { it.name })
+        assertEquals(20.0, foods[1].total.kcal, 1.0)
+    }
+
     private fun server(vararg bodies: String, code: Int = 200, block: (MockWebServer, String) -> Unit) = MockWebServer().use { s ->
         bodies.forEach { s.enqueue(MockResponse().setBody(it).setResponseCode(code)) }
         s.start(); block(s, s.url("/").toString().trimEnd('/'))

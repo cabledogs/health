@@ -31,11 +31,11 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 enum class Tab(val label: String) { TODAY("Today"), EAT_OUT("Eat out"), EXERCISE("Exercise"), GOALS("Goals") }
-/** Foods the prompt just added, so they can be taken back. */
 /** Real products that could be the [food] logged as entry [id]. */
 data class BrandChoice(val id: Long, val day: LocalDate, val food: Food, val options: List<Food>)
 data class Asking(val text: String, val day: LocalDate, val photos: List<Bitmap> = emptyList())
-data class Added(val day: LocalDate, val foods: List<Food>, val ids: List<Long>)
+/** Foods the prompt or a quick add button just added, so they can be taken back. [text] is what was said. */
+data class Added(val day: LocalDate, val foods: List<Food>, val ids: List<Long>, val text: String? = null)
 
 /** ATTACH takes a photo to send along with the prompt. */
 enum class ScanMode { BARCODE, PHOTO, ATTACH }
@@ -46,6 +46,8 @@ sealed interface Overlay {
     data object RecipeInput : Overlay
     /** [editing] is the id of an entry already in the diary. */
     data class Review(val editing: Long? = null) : Overlay
+    /** Checks the drafts before they become a quick add button. [old] is the name of the button being changed. */
+    data class QuickReview(val old: String? = null) : Overlay
 }
 
 data class DayState(val foods: List<FoodEntry> = emptyList(), val exercises: List<ExerciseEntry> = emptyList(), val weekMinutes: Double = 0.0) {
@@ -62,6 +64,7 @@ data class SearchState(val text: String, val past: List<Food>, val common: List<
 data class RestaurantState(val name: String, val results: List<Suggestion>, val fromWeb: Boolean = false, val dish: String? = null, val canJudge: Boolean = true)
 
 const val MAX_PHOTOS = 4
+private const val MAX_QUICK = 8
 
 class AppModel(app: Application) : AndroidViewModel(app) {
     private val diary = Store(app)
@@ -98,6 +101,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     init { refresh() }
 
+    /** Buttons that add something in one tap: first the ones the user made, then what they log most. */
+    var quick by mutableStateOf(emptyList<QuickItem>()); private set
+    private var quickMade: List<QuickItem> get() = prefs.quick; set(v) { prefs.quick = v }
+    var quickName by mutableStateOf("")
+
     val hasServer get() = serverAddress.isNotBlank() && serverToken.isNotBlank()
 
     /** Today's targets, raised in proportion when the user eats back exercise calories. */
@@ -107,6 +115,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun refresh() {
         val shown = day
         viewModelScope.launch {
+            val (kept, unwanted) = quickMade to prefs.notQuick
+            val regular = withContext(Dispatchers.IO) { diary.regulars(LocalDate.now().minusDays(60), 30) }
+                .filter { f -> f.name.lowercase() !in unwanted && kept.none { q -> q.name.equals(f.name, true) || q.foods.any { it.name.equals(f.name, true) } } }.map { QuickItem(it.name, listOf(it)) }
+            quick = kept + regular.take((MAX_QUICK - kept.size).coerceAtLeast(0))
             val (s, w) = withContext(Dispatchers.IO) {
                 val monday = shown.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
                 DayState(diary.foods(shown), diary.exercises(shown, shown), diary.exercises(monday, monday.plusDays(6)).sumOf { it.minutes }) to diary.firstWeight()
@@ -161,7 +173,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     val named = foods.map { it.copy(name = it.name.trim().ifBlank { "Food" }) }
                     val ids = withContext(Dispatchers.IO) { named.map { diary.saveFood(one.day, it) } }
                     brandChoices.clear()
-                    added = Added(one.day, named, ids)
+                    added = Added(one.day, named, ids, one.text)
                     refresh()
                     named.zip(ids).filter { it.first.brandSearch != null }.take(4).forEach { (f, id) -> offerBrands(one.day, f, id) }
                 }
@@ -227,6 +239,70 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun undoAdded() { val a = added ?: return; forgetAdded(); change { a.ids.forEach { diary.delete("food", it) } } }
+
+    // ---- Quick add ----
+
+    fun quickAdd(q: QuickItem) {
+        val on = day
+        viewModelScope.launch {
+            val ids = withContext(Dispatchers.IO) { q.foods.map { diary.saveFood(on, it) } }
+            forgetAdded(); added = Added(on, q.foods, ids)
+            refresh()
+        }
+    }
+
+    fun isQuick(name: String) = quick.any { it.name.equals(name, true) }
+
+    /** The star beside a food in the diary. */
+    fun toggleQuick(e: FoodEntry) {
+        val old = quick.firstOrNull { it.name.equals(e.name, true) }
+        if (old != null) { removeQuick(old); message = "Removed from Quick add" }
+        else { keepQuick(QuickItem(e.name, listOf(Food(e.name, e.serving, e.perServing, e.quantity, e.source))), null); message = "Added to Quick add" }
+    }
+
+    fun removeQuick(q: QuickItem) {
+        quickMade = quickMade.filterNot { it.name.equals(q.name, true) }
+        // Otherwise it would come straight back as something eaten often.
+        prefs.notQuick += q.name.lowercase()
+        refresh()
+    }
+
+    private fun keepQuick(q: QuickItem, old: String?) {
+        val same = quickMade.indexOfFirst { it.name.equals(old ?: q.name, true) }
+        val others = quickMade.filterIndexed { i, it -> i != same && !it.name.equals(q.name, true) }
+        quickMade = others.toMutableList().apply { add(if (same < 0) size else minOf(same, size), q) }
+        prefs.notQuick = prefs.notQuick - q.name.lowercase() + listOfNotNull(old?.lowercase()?.takeIf { it != q.name.lowercase() })
+        refresh()
+    }
+
+    /** Works out [text], such as "coffee with a splash of half and half", and shows it before it becomes a button. */
+    fun newQuick(text: String) {
+        if (text.isBlank()) return
+        run("Working that out") {
+            val items = MealParser.parse(text)
+            val known = withContext(Dispatchers.Default) { items.map { LocalFoods.sure(it) } }
+            val foods = if (known.isNotEmpty() && null !in known) known.filterNotNull()
+                else askGemini?.invoke(text, emptyList()) ?: viaServer { describeMeal(text) } ?: withContext(Dispatchers.Default) { items.mapNotNull { LocalFoods.lookup(it) } }
+            if (foods.isEmpty()) message = "I couldn't work that out. Try saying it another way, or log it once and tap its star."
+            else reviewQuick(QuickItem(shortName(text), foods), null)
+        }
+    }
+
+    fun editQuick(q: QuickItem) = reviewQuick(q, q.name)
+    /** Makes one button from everything the prompt just added. */
+    fun keepAdded() { added?.let { a -> reviewQuick(QuickItem(shortName(a.text ?: a.foods.joinToString { it.name }), a.foods), null) } }
+
+    private fun reviewQuick(q: QuickItem, old: String?) { drafts.clear(); drafts += q.foods; quickName = q.name; overlay = Overlay.QuickReview(old) }
+
+    fun saveQuick() {
+        val old = (overlay as? Overlay.QuickReview ?: return).old
+        val foods = drafts.map { it.copy(name = it.name.trim().ifBlank { "Food" }, note = null, brandSearch = null) }
+        keepQuick(QuickItem(quickName.trim().ifBlank { foods.joinToString { it.name } }, foods), old)
+        overlay = null; tab = Tab.TODAY; message = "Saved to Quick add"
+    }
+
+    private fun shortName(text: String) = text.trim().replace(Regex("^(?:for (?:breakfast|lunch|dinner)[, ]+)?(?:i (?:just )?(?:had|ate|drank)|i've had) (?:an? )?", RegexOption.IGNORE_CASE), "")
+        .trimEnd('.', ' ').replaceFirstChar { it.uppercase() }.let { if (it.length > 45) it.take(44).trimEnd() + "…" else it }
 
     fun lookUp(text: String) {
         if (text.isBlank()) return

@@ -12,7 +12,7 @@ object MealParser {
         "ml" to "ml", "milliliters" to "ml", "slice" to "slice", "slices" to "slice", "piece" to "piece", "pieces" to "piece",
         "bowl" to "bowl", "bowls" to "bowl", "glass" to "glass", "glasses" to "glass", "can" to "can", "cans" to "can",
         "bottle" to "bottle", "bottles" to "bottle", "strip" to "strip", "strips" to "strip", "scoop" to "scoop", "scoops" to "scoop",
-        "handful" to "handful", "handfuls" to "handful", "serving" to "serving", "servings" to "serving",
+        "splash" to "splash", "splashes" to "splash", "handful" to "handful", "handfuls" to "handful", "serving" to "serving", "servings" to "serving",
     )
     private val sizes = setOf("small", "medium", "large")
     private val compounds = listOf("mac and cheese", "macaroni and cheese", "peanut butter and jelly", "ham and cheese",

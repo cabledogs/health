@@ -127,7 +127,7 @@ object LocalFoods {
                 val cup = named.firstOrNull { it.label.startsWith("1 cup") }?.grams ?: 240.0
                 val grams = when (item.unit) {
                     "cup", "glass", "bowl" -> if (fluid != null) fluid.grams * 8 else cup
-                    "tablespoon" -> cup / 16; "teaspoon" -> named.firstOrNull { it.label.startsWith("1 tablespoon") }?.let { it.grams / 3 } ?: (cup / 48)
+                    "tablespoon", "splash" -> cup / 16; "teaspoon" -> named.firstOrNull { it.label.startsWith("1 tablespoon") }?.let { it.grams / 3 } ?: (cup / 48)
                     "handful" -> 30.0; "can" -> if (fluid != null) fluid.grams * 12 else null; "bottle" -> if (fluid != null) fluid.grams * 16.9 else null
                     else -> null
                 }

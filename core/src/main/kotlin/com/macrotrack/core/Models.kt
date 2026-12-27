@@ -28,4 +28,10 @@ data class Food(
     val total get() = perServing * quantity
 }
 
+/** One tap adds all of [foods], such as coffee and its half and half. */
+@Serializable
+data class QuickItem(val name: String, val foods: List<Food>) {
+    val total get() = foods.fold(Macros()) { a, f -> a + f.total }
+}
+
 open class LookupException(message: String, cause: Throwable? = null) : Exception(message, cause)

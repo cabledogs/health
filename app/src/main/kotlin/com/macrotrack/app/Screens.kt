@@ -35,6 +35,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.macrotrack.core.*
 import java.time.LocalDate
@@ -76,6 +77,8 @@ fun TodayScreen(m: AppModel) {
             GoalBar("Protein", eaten.protein, target.protein, "g", NutrientColors.protein, overIsBad = false)
         }
 
+        QuickAdd(m)
+
         Heading(if (m.canTell) "Tell Gemini what you ate" else "Add food")
         OutlinedTextField(m.prompt, { m.prompt = it }, Modifier.fillMaxWidth(), minLines = if (m.canTell) 3 else 1, maxLines = 8,
             placeholder = { Text(if (m.canTell) "I had two scrambled eggs, toast with butter and a large coffee with cream" else "Two eggs and toast") },
@@ -112,6 +115,7 @@ fun TodayScreen(m: AppModel) {
                 Text("Added ${a.foods.joinToString { it.name }}: ${total.kcal.roundToInt()} cal", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
                 TextButton(m::undoAdded) { Text("Undo") }
             }
+            if (a.text != null) TextButton(m::keepAdded) { Text("Make this a quick add button") }
             m.brandChoices.forEach { c ->
                 Heading("Which ${c.food.name}?")
                 Muted("An estimate is logged. Tap the one you had to use its label instead.")
@@ -137,8 +141,52 @@ fun TodayScreen(m: AppModel) {
         m.state.foods.forEachIndexed { i, f ->
             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             FoodRow(f.name, "${f.quantity.show()} × ${f.serving}", f.total, Modifier.clickable(onClickLabel = "Edit") { m.edit(f) }) {
+                val quick = m.isQuick(f.name)
+                IconButton({ m.toggleQuick(f) }) { Icon(if (quick) Icons.Default.Star else Icons.Default.StarBorder, if (quick) "Remove ${f.name} from Quick add" else "Add ${f.name} to Quick add",
+                    tint = if (quick) MaterialTheme.colorScheme.primary else LocalContentColor.current) }
                 IconButton({ m.deleteFood(f.id) }) { Icon(Icons.Default.DeleteOutline, "Delete ${f.name}") }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuickAdd(m: AppModel) {
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var making by rememberSaveable { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Heading("Quick add")
+        if (m.quick.isNotEmpty()) TextButton({ editing = !editing }) { Text(if (editing) "Done" else "Edit") }
+    }
+    if (editing && m.quick.isNotEmpty()) m.quick.forEach { q ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).clickable(onClickLabel = "Change") { m.editQuick(q) }.padding(vertical = 8.dp)) { Text(q.name); Muted("${q.total.kcal.roundToInt()} cal. Tap to change.") }
+            IconButton({ m.removeQuick(q) }) { Icon(Icons.Default.Close, "Remove ${q.name}") }
+        }
+    } else {
+        if (m.quick.isEmpty()) Muted("Make a button for anything you have a lot. Foods you log on two or more days show up here by themselves.")
+        FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+            m.quick.forEach { q ->
+                FilledTonalButton({ m.quickAdd(q) }, shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(14.dp, 8.dp)) {
+                    Column {
+                        val one = q.foods.singleOrNull()
+                        Text(if (one != null && one.quantity != 1.0) "${one.quantity.show2()} × ${q.name}" else q.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("${q.total.kcal.roundToInt()} cal", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            if (!making) OutlinedButton({ making = true }, shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(14.dp, 8.dp)) { Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Text("New button") }
+        }
+    }
+    if (making) {
+        var text by rememberSaveable { mutableStateOf("") }
+        val go = { if (text.isNotBlank()) { making = false; m.newQuick(text) } }
+        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("What do you have a lot?") }, placeholder = { Text("Coffee with a splash of half and half") }, maxLines = 4,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { go() }))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton({ making = false }, Modifier.weight(1f)) { Text("Cancel") }
+            Button(go, Modifier.weight(1f), enabled = text.isNotBlank()) { Text("Next") }
         }
     }
 }
@@ -215,6 +263,18 @@ private fun Results(title: String, foods: List<Food>, m: AppModel) {
 }
 
 // ---- Confirm and edit ----
+
+@Composable
+fun QuickReviewScreen(m: AppModel) = Page("Quick add button") {
+    OutlinedTextField(m.quickName, { m.quickName = it }, Modifier.fillMaxWidth(), label = { Text("Button name") }, singleLine = true)
+    Muted("One tap will add everything below.")
+    m.drafts.forEachIndexed { i, f -> key(i, m.drafts.size) { DraftEditor(f, m.drafts.size > 1, { m.drafts[i] = it }) { m.drafts.removeAt(i) } } }
+    Text("Total: ${m.drafts.fold(Macros()) { a, f -> a + f.total }.kcal.roundToInt()} cal", style = MaterialTheme.typography.titleMedium)
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedButton({ m.overlay = null }, Modifier.weight(1f)) { Text("Cancel") }
+        Button(m::saveQuick, Modifier.weight(1f), enabled = m.drafts.isNotEmpty() && m.drafts.all { it.quantity > 0 }) { Text("Save button") }
+    }
+}
 
 @Composable
 fun ReviewScreen(m: AppModel) {

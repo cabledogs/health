@@ -64,6 +64,7 @@ fun App(m: AppModel) {
         Box(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad).imePadding()) {
             when {
                 m.overlay is Overlay.Review -> ReviewScreen(m)
+                m.overlay is Overlay.QuickReview -> QuickReviewScreen(m)
                 m.overlay is Overlay.Search -> SearchScreen(m)
                 m.overlay is Overlay.RecipeInput -> RecipeScreen(m)
                 m.tab == Tab.TODAY -> TodayScreen(m)

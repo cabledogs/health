@@ -12,6 +12,8 @@ import androidx.core.content.edit
 import com.macrotrack.core.Food
 import com.macrotrack.core.Macros
 import com.macrotrack.core.Profile
+import com.macrotrack.core.QuickItem
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.security.KeyStore
 import java.time.LocalDate
@@ -58,6 +60,12 @@ class Store(context: Context) : SQLiteOpenHelper(context, "macrotrack.db", null,
         Food(it.getString(0), it.getString(1), Macros(it.getDouble(2), it.getDouble(3), it.getDouble(4), it.getDouble(5)), source = it.getString(6))
     }.filter { f -> text.trim().split(Regex("\\s+")).all { f.name.contains(it, ignoreCase = true) } }.take(10)
 
+    /** Foods logged on at least two days since [since], the most frequent first, in the amount they were last logged. */
+    fun regulars(since: LocalDate, limit: Int) = query("SELECT name,serving,kcal,carbs,fat,protein,source,quantity,MAX(id),COUNT(DISTINCT day) AS days FROM food WHERE day>=? " +
+        "GROUP BY LOWER(name) HAVING days>=2 ORDER BY days DESC,MAX(id) DESC LIMIT ?", since.toEpochDay(), limit.toLong()) {
+        Food(it.getString(0), it.getString(1), Macros(it.getDouble(2), it.getDouble(3), it.getDouble(4), it.getDouble(5)), it.getDouble(7), it.getString(6))
+    }
+
     fun saveExercise(day: LocalDate, name: String, minutes: Double, kcal: Double) {
         writableDatabase.insertOrThrow("exercise", null, ContentValues().apply {
             put("day", day.toEpochDay()); put("name", name); put("minutes", minutes); put("kcal", kcal)
@@ -82,12 +90,18 @@ class Store(context: Context) : SQLiteOpenHelper(context, "macrotrack.db", null,
 }
 
 class Prefs(context: Context) {
+    private val json = Json { ignoreUnknownKeys = true }
     private val p = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val secrets = context.getSharedPreferences("secrets", Context.MODE_PRIVATE)
 
     var profile: Profile?
         get() = p.getString("profile", null)?.let { runCatching { Json.decodeFromString(Profile.serializer(), it) }.getOrNull() }
         set(v) = p.edit { putString("profile", v?.let { Json.encodeToString(Profile.serializer(), it) }) }
+    /** Quick add buttons the user made, and the names of automatic ones they don't want. */
+    var quick: List<QuickItem>
+        get() = p.getString("quick", null)?.let { runCatching { json.decodeFromString(ListSerializer(QuickItem.serializer()), it) }.getOrNull() }.orEmpty()
+        set(v) = p.edit { putString("quick", json.encodeToString(ListSerializer(QuickItem.serializer()), v)) }
+    var notQuick: Set<String> get() = p.getStringSet("notQuick", null).orEmpty().toSet(); set(v) = p.edit { putStringSet("notQuick", v) }
     var metric get() = p.getBoolean("metric", false); set(v) = p.edit { putBoolean("metric", v) }
     var accent get() = p.getString("accent", null).let { n -> Accent.entries.firstOrNull { it.name == n } } ?: Accent.BLUE; set(v) = p.edit { putString("accent", v.name) }
     var brightness get() = p.getString("brightness", null).let { n -> Brightness.entries.firstOrNull { it.name == n } } ?: Brightness.PHONE; set(v) = p.edit { putString("brightness", v.name) }
