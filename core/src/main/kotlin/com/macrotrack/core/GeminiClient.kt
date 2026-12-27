@@ -293,7 +293,7 @@ class GeminiClient(
             list("ingredients", listOf("name"), macros)
         }
 
-        private val planSchema = schema {
+        internal val planSchema = schema {
             putJsonObject("ideas") { put("type", "array"); put("items", schema {
                 putJsonObject("name") { put("type", "string") }
                 putJsonObject("ingredients") { put("type", "array"); put("items", schema {

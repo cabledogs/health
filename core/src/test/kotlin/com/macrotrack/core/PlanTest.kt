@@ -10,15 +10,28 @@ class PlanTest {
     @Test fun ideas() {
         val r = PlanRequest("chicken", "Mexican", "rice, green beans, mozzarella cheese and salsa", "Dinner", Macros(600.0, 60.0, 20.0, 45.0))
         val bowl = idea("Chicken bowl", "5 oz chicken breast", "0.75 cup white rice", "0.5 cup black beans", "0.25 cup salsa", "0.25 cup cheddar cheese", "1 teaspoon olive oil", "1 teaspoon cumin", "0.5 teaspoon black pepper")
-        val got = read(r, idea("Chicken feast", "12 oz chicken breast", "3 cup white rice"), bowl, idea("Beef tacos", "5 oz ground beef"), idea("Mystery", "5 oz chicken breast", "1 cup florbian", "1 cup zorb"), idea("Chicken bowl", "5 oz chicken breast"))
+        val got = read(r, idea("Chicken feast", "12 oz chicken breast", "3 cup white rice"), bowl, idea("Beef tacos", "5 oz ground beef"), idea("Chicken frittata", "5 oz chicken breast", "1 cup spinach"), idea("Mystery", "5 oz chicken breast", "1 cup florbian", "1 cup zorb"), idea("Chicken bowl", "5 oz chicken breast"))
         // Other proteins, dishes without numbers and repeats are dropped, and what fits best is first.
-        assertEquals(listOf("Chicken bowl", "Chicken feast"), got.map { it.name })
-        val b = got[0]
+        assertEquals(setOf("Chicken bowl", "Chicken feast"), got.map { it.name }.toSet())
+        // Portions are sized to the budget, whatever the AI said.
+        got.forEach { assertTrue(it.total.kcal in 420.0..680.0, "${it.name} ${it.total}"); assertTrue("calories" !in MealPlan.over(it, r.budget)) }
+        val b = got.first { it.name == "Chicken bowl" }
         assertEquals(6, b.foods.size); assertEquals(listOf("black beans", "cheddar cheese"), b.buy); assertTrue(b.uncounted.isEmpty()); assertEquals("Cook it.", b.steps[0])
-        assertTrue(b.total.kcal in 520.0..700.0, "${b.total}"); assertTrue(b.total.protein in 45.0..70.0)
+        assertTrue(b.total.fat < 28, "${b.total}"); assertTrue(b.total.protein in 40.0..70.0)
         assertTrue("165" in MealPlan.safeTemperature(b)!!)
         assertEquals(listOf("Chicken feast"), read(r.copy(seen = listOf("chicken bowl")), idea("Chicken feast", "12 oz chicken breast"), bowl).map { it.name })
         assertTrue("600 calories" in MealPlan.prompt(r) && "Mexican" in MealPlan.prompt(r)); assertFalse("calories," in MealPlan.prompt(PlanRequest("beef")))
+    }
+
+    @Test fun portions() {
+        val r = PlanRequest("beef", "Southern", "potatoes, butter", "Dinner", Macros(700.0, 17.0, 50.0, 46.0), diet = Diet.KETO)
+        // Onions are the starch here, and butter the fat. Nothing shrinks below what can be measured.
+        read(r, idea("Beef skillet", "6 oz ground beef", "1 cup green beans", "1 cup onions", "2 tablespoon butter")).single().let { assertTrue(MealPlan.over(it, r.budget).isEmpty(), "${it.total}"); assertTrue(it.foods.all { f -> f.quantity > 0 }) }
+        read(PlanRequest("eggs", budget = Macros(500.0, 55.0, 17.0, 33.0)), idea("Eggs and toast", "2 each eggs", "1 slice bread", "0.5 cup cheese", "1 tablespoon butter")).single().let { assertTrue(it.total.kcal in 350.0..560.0, "${it.total}"); assertEquals(0.0, it.foods[0].quantity % 1) }
+        val first = MealPlan.prompt(r); assertTrue(first != MealPlan.prompt(r.copy(seen = listOf("a", "b", "c")))); assertTrue("without grains" in first)
+        val steps = MealPlan.read(Json.parseToJsonElement("""{"ideas":[{"name":"Beef","ingredients":[{"food":"ground beef","amount":5,"unit":"oz"}],"steps":["2. Brown the beef in 1 tablespoon of olive oil.","Add 1/2 cup salsa and bake at 375°F for 15 minutes.","Serve with cornbread and no rice."]}]}""").jsonObject, PlanRequest("beef")).single().let { assertEquals(listOf("cornbread"), it.uncounted); it.steps.take(2) }
+        assertTrue("cornbread mix" !in MealPlan.prompt(PlanRequest("pork", have = "cornbread mix")))
+        assertEquals(listOf("Brown the beef in olive oil.", "Add salsa and bake at 375°F for 15 minutes."), steps)
     }
 
     @Test fun diets() {
