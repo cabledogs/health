@@ -6,6 +6,7 @@ import com.sun.net.httpserver.HttpsConfigurator
 import com.sun.net.httpserver.HttpsServer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import java.io.File
 import java.net.InetSocketAddress
@@ -128,7 +129,15 @@ fun main(args: Array<String>) {
     val model = System.getenv("GEMINI_MODEL")?.trim()?.ifEmpty { null } ?: GeminiClient.DEFAULT_MODEL
     val accounts = Accounts(folder)
     val fast = System.getenv("GEMINI_FAST_MODEL")?.trim()?.ifEmpty { null } ?: GeminiClient.FAST_MODEL
-    val gemini = GeminiClient(OkHttpClient(), key, model, fastModel = fast)
+    val local = System.getenv("LOCAL_AI_URL")?.trim()?.ifEmpty { null }?.let {
+        if (it.toHttpUrlOrNull() == null) { System.err.println("LOCAL_AI_URL should look like http://192.168.1.10:8081"); exitProcess(1) }
+        LocalAi(OkHttpClient(), it)
+    }
+    val gemini = GeminiClient(OkHttpClient(), key, model, fastModel = fast, local = local)
+    if (args.firstOrNull() == "homeai") {
+        val (ok, line) = gemini.checkLocal() ?: (false to "LOCAL_AI_URL isn't set, so everything goes to Gemini.")
+        println(line); exitProcess(if (ok) 0 else 1)
+    }
     if (args.firstOrNull() == "gemini") {
         val results = gemini.check()
         results.forEach { println(it.second) }
@@ -139,6 +148,6 @@ fun main(args: Array<String>) {
     val server = Server(gemini, accounts, limit, Identity(folder), ServerClient.DEFAULT_PORT, menus)
     server.start()
     menus.start()
-    println("MacroTrack server is running on port ${server.port} with $model, up to $limit AI requests a day.")
+    println("MacroTrack server is running on port ${server.port} with $model, up to $limit AI requests a day." + if (local != null) " Your own AI reads labels first." else "")
     if (accounts.users().isEmpty()) println("No accounts yet. Create one with: docker exec -it macrotrack-server account add NAME")
 }

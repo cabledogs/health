@@ -60,6 +60,39 @@ class ServerTest {
         assertEquals(4, google.requestCount)
     }
 
+    @Test fun ownAiGoesFirst() {
+        val home = MockWebServer().apply { start() }
+        val g = GeminiClient(OkHttpClient(), "g-test", base = google.url("/").toString().trimEnd('/'), local = LocalAi(OkHttpClient(), home.url("/v1/").toString()))
+        fun local(foods: String) = home.enqueue(MockResponse().setBody(buildJsonObject {
+            putJsonArray("choices") { addJsonObject { putJsonObject("message") { put("content", """{"foods":[$foods]}""") } } }
+        }.toString()))
+        fun food(said: String, label: Boolean, kcal: Int, c: Int, f: Double, p: Int) =
+            """{"said":"$said","name":"$said","has_label":$label,"serving":"1","quantity":1,"kcal":$kcal,"carbs_g":$c,"fat_g":$f,"protein_g":$p}"""
+        // A high-fiber wrap has fewer calories than its carbs suggest, and is still right. Eggs come from the food list, and photos stay at home.
+        val wrap = food("this wrap", true, 60, 13, 1.5, 4)
+        local(food("2 eggs", false, 0, 0, 0.0, 0) + "," + wrap + "," + food("3 links", true, 90, 0, 5.0, 10))
+        g.describeMeal("2 eggs this wrap and 3 links", listOf("QUJD")).let { r ->
+            assertEquals(listOf("this wrap", "3 links"), r.take(2).map { it.name }); assertEquals(3, r.size)
+            assertEquals(2.0, r[2].quantity); assertTrue(r[2].perServing.protein in 5.0..8.0)
+        }
+        home.takeRequest().let { r -> assertEquals("/v1/chat/completions", r.path); val b = r.body.readUtf8(); assertTrue("data:image/jpeg;base64,QUJD" in b && "json_schema" in b) }
+        assertEquals(0, google.requestCount)
+        // Gemini only hears about the food without a label.
+        local(wrap + "," + food("a Skyline cheese coney", false, 0, 0, 0.0, 0)); google.enqueue(answer("Coney"))
+        assertEquals(listOf("this wrap", "Coney"), g.describeMeal("this wrap and a Skyline cheese coney", listOf("QUJD")).map { it.name })
+        assertTrue("QUJD" !in google.takeRequest().body.readUtf8())
+        // Misread numbers, no label or an error: Gemini looks at the photo.
+        local(food("Misread", true, 310, 24, 15.0, 2)); google.enqueue(answer("Label")); assertEquals("Label", g.readPhoto("QUJD").single().name)
+        local(""); google.enqueue(answer("Eggs")); assertEquals("Eggs", g.readPhoto("QUJD").single().name)
+        home.enqueue(MockResponse().setResponseCode(503)); google.enqueue(answer("Soup")); assertEquals("Soup", g.readPhoto("QUJD").single().name)
+        // Typed meals go to Gemini. When it fails, the home AI's estimate is better than nothing.
+        google.enqueue(answer("Bowl")); assertEquals("Bowl", g.describeMeal("a bowl").single().name)
+        repeat(2) { google.enqueue(MockResponse().setResponseCode(429)) }; local(wrap); assertTrue("Rough" in g.describeMeal("a wrap").single().note!!)
+        assertTrue(!g.checkLocalWith(home))
+        google.enqueue(answer("Toast")); assertEquals("Toast", g.readPhoto("QUJD").single().name)
+    }
+    private fun GeminiClient.checkLocalWith(home: MockWebServer): Boolean { home.shutdown(); return checkLocal()!!.first }
+
     @Test fun savedMenusNeedNoGemini() {
         val c = client(login().token)
         repeat(6) { assertTrue(c.restaurant("Chipotle", Macros(), web = false).size > 40) }

@@ -130,4 +130,38 @@ docker exec macrotrack-server gemini
 and it steps in for the main model on photos, recipes and menus. The main model's default is `gemini-3.8-flash`. To use another, set `GEMINI_MODEL` in `.env` (or add it as a line in `key.env` on Unraid)
 and recreate the container.
 
+## Your own AI
+
+Optional. A small AI on your own graphics card can read nutrition labels, so those photos never leave your house and don't use up Gemini. It is Qwen3-VL 4B, run by
+[llama.cpp](https://github.com/ggml-org/llama.cpp), and needs a card with about 6 GB of memory, such as an Intel Arc A380.
+
+It reads labels well but remembers nutrition badly, so foods without a label still come from the built-in food list or Gemini. Gemini also takes over when the
+label's calories don't match its other numbers, or when your own AI doesn't answer. If Gemini doesn't answer a typed meal, your own AI gives a rough estimate.
+
+On Unraid, start it like this. The first start downloads about 3.5 GB. `/dev/dri` is the graphics card, and `172.17.0.1` keeps it reachable only from this machine.
+
+```bash
+docker run -d --name macrotrack-ai --restart unless-stopped --device /dev/dri -p 172.17.0.1:8081:8080 -v /mnt/user/appdata/macrotrack/ai:/root/.cache ghcr.io/ggml-org/llama.cpp:server-vulkan -hf Qwen/Qwen3-VL-4B-Instruct-GGUF:Q4_K_M -c 6144 -np 1 --image-max-tokens 1024 --cache-ram 0 --sleep-idle-seconds 900
+```
+
+After 15 minutes without use it frees the card's memory for things like Plex, so the next photo takes a little longer.
+
+Then tell the server about it, and recreate the `macrotrack-server` container:
+
+```bash
+echo "LOCAL_AI_URL=http://172.17.0.1:8081" >> /mnt/user/appdata/macrotrack/key.env
+```
+
+This checks that it answers, and how fast:
+
+```bash
+docker exec macrotrack-server homeai
+```
+
+If that takes more than about 15 seconds, it's probably not using the graphics card. This lists the cards it can see:
+
+```bash
+docker run --rm --device /dev/dri ghcr.io/ggml-org/llama.cpp:server-vulkan --list-devices
+```
+
 **Update:** `git pull`, then `docker compose up -d --build`.
