@@ -1,0 +1,154 @@
+package com.macrotrack.core
+
+import kotlin.math.abs
+
+/**
+ * USDA's survey foods and chain-restaurant items, bundled with the app (tools/build_foods.py).
+ * Lookups work offline and need no key.
+ */
+object LocalFoods {
+    private class Portion(val label: String, val grams: Double)
+    private class Entry(val name: String, val per100: Macros, rawPortions: String) {
+        val portions by lazy { rawPortions.split('|').mapNotNull { p -> p.substringAfterLast('=').toDoubleOrNull()?.let { Portion(p.substringBeforeLast('='), it) } } }
+        /** Words before the first comma name the food; the rest describe it. */
+        val head = tokens(name.substringBefore(','))
+        val all = tokens(name)
+        val generic = Regex("""\b(NFS|NS as to)\b""").containsMatchIn(name)
+    }
+
+    private val data: Pair<List<Entry>, List<Entry>> by lazy {
+        val foods = ArrayList<Entry>(6000); val menu = ArrayList<Entry>(500)
+        LocalFoods::class.java.getResourceAsStream("/foods.tsv")!!.bufferedReader().useLines { lines ->
+            for (l in lines) {
+                val c = l.split('\t')
+                (if (c[0] == "F") foods else menu) += Entry(c[1], Macros(c[2].toDouble(), c[3].toDouble(), c[4].toDouble(), c[5].toDouble()), c[6])
+            }
+        }
+        foods to menu
+    }
+
+    private val ignore = setOf("a", "an", "the", "of", "with", "and", "or", "as", "to", "in", "on", "from", "for", "made", "ns", "nfs", "my", "some", "type")
+
+    private fun tokens(s: String) = s.lowercase().replace("'", "").split(Regex("[^a-z0-9%]+")).filter { it.isNotEmpty() && it !in ignore }.map(::singular)
+    private fun singular(w: String) = when {
+        w.length <= 3 || w.endsWith("ss") || w.endsWith("us") -> w
+        w.endsWith("ies") && w.length > 4 -> w.dropLast(3) + "y"
+        w.endsWith("oes") || w.endsWith("ches") || w.endsWith("shes") -> w.dropLast(2)
+        w.endsWith("s") -> w.dropLast(1)
+        else -> w
+    }
+
+    /** Everyday words for things USDA files under another name. Longer phrases come first. */
+    private val aliases = listOf(
+        "donut" to "doughnut", "donuts" to "doughnut", "diet coke" to "soft drink cola diet", "coke zero" to "soft drink cola diet", "diet pepsi" to "soft drink cola diet", "diet soda" to "soft drink diet",
+        "coca cola" to "soft drink cola", "coke" to "soft drink cola", "pepsi" to "soft drink cola", "sprite" to "soft drink fruit flavored caffeine free", "soda" to "soft drink", "pop" to "soft drink",
+        "hot dogs" to "hot dog sandwich white bun", "hot dog" to "hot dog sandwich white bun", "oj" to "orange juice", "pb and j" to "peanut butter jelly sandwich", "peanut butter and jelly" to "peanut butter jelly sandwich", "pbj" to "peanut butter jelly sandwich",
+        "grilled cheese" to "cheese sandwich grilled", "mac and cheese" to "macaroni cheese", "cheeseburger" to "cheeseburger", "burger" to "hamburger",
+        "fries" to "potato french fries", "french french fries" to "french fries", "hash browns" to "potato hash brown",
+        "scrambled eggs" to "egg omelet scrambled", "scrambled egg" to "egg omelet scrambled", "hard boiled" to "boiled", "sunny side up" to "fried",
+        "wheat toast" to "bread whole wheat toasted", "white toast" to "bread white toasted", "toast" to "bread toasted",
+        "skim milk" to "milk fat free skim", "2% milk" to "milk reduced fat 2%", "1% milk" to "milk low fat 1%", "whole milk" to "milk whole",
+        "ground beef" to "ground beef cooked", "steak" to "steak", "grilled chicken" to "chicken baked broiled", "chicken breast" to "chicken breast baked broiled",
+        "grilled" to "broiled", "brown rice" to "rice brown cooked", "white rice" to "rice white cooked", "rice" to "rice cooked",
+        "avocado" to "avocado raw", "pasta" to "pasta cooked", "spaghetti" to "spaghetti", "salmon" to "salmon baked broiled", "tuna salad" to "tuna salad",
+        "broccoli" to "broccoli cooked", "coffee" to "coffee brewed", "beer" to "beer", "wine" to "wine table", "ice cream" to "ice cream", "lettuce" to "lettuce raw",
+    )
+    /** Variants nobody means unless they say so. */
+    private val unusual = setOf("reduced", "light", "lite", "free", "low", "diet", "baby", "toddler", "infant", "meatless", "imitation", "substitute", "replacement", "dried", "rican",
+        "chip", "creamer", "decaffeinated", "canned", "fat", "sugar", "sodium", "dehydrated", "powder", "organ", "bean", "lettuce", "sauce", "gravy", "pudding", "stuffed", "breaded", "coated", "frozen", "cheese", "sandwich", "wheat", "grain")
+    private val plain = setOf("raw", "whole", "cooked", "regular", "plain", "brewed")
+
+    private fun expand(food: String): String {
+        var t = " " + food.lowercase().replace("-", " ") + " "
+        for ((k, v) in aliases) if (" $k " in t) { t = t.replaceFirst(" $k ", " $v "); break }
+        return t
+    }
+
+    private fun best(food: String): Entry? {
+        val q = tokens(expand(food)).distinct()
+        if (q.isEmpty()) return null
+        val known = q.filter { w -> data.first.any { w in it.all } }
+        // A brand or an odd word may be unknown, but most of the request has to match.
+        if (known.size * 2 <= q.size && q.size > 1 || known.isEmpty()) return null
+        var top: Entry? = null; var topScore = Double.NEGATIVE_INFINITY
+        for (e in data.first) {
+            val hit = known.count { it in e.all }
+            if (hit * 2 <= known.size && known.size > 1 || hit == 0) continue
+            var s = 6.0 * hit / known.size
+            if (e.all.first() in known) s += 1.0
+            if (e.head.isNotEmpty() && e.head.last() in known) s += 0.5
+            s -= 0.8 * e.head.count { it !in known }
+            s -= 0.12 * e.all.count { it !in known && it !in plain }
+            s -= 0.7 * e.all.toSet().count { it in unusual && it !in known }
+            if (e.generic) s += 0.5
+            if (e.all.any { it in plain && it !in known }) s += 0.25
+            if (s > topScore) { topScore = s; top = e }
+        }
+        return top?.takeIf { topScore > 2.0 }
+    }
+
+    fun lookup(item: SpokenItem): Food? {
+        val e = best(item.food) ?: return null
+        fun make(label: String, grams: Double, qty: Double, note: String? = null) = Food(e.name.nice(), label, e.per100 * (grams / 100), qty, "USDA", note)
+        fun Portion.food(qty: Double = item.quantity) = make(label.nice(), grams, qty)
+
+        val typical = e.portions.firstOrNull { "not specified" in it.label }
+        val named = e.portions.filter { "not specified" !in it.label && !it.label.startsWith("Guideline") }
+        val ounceIsVolume = named.any { "fl oz" in it.label } && named.none { Regex("""^1 oz""").containsMatchIn(it.label) }
+        val fluid = named.firstOrNull { it.label.startsWith("1 fl oz (no ice)") } ?: named.firstOrNull { it.label.startsWith("1 fl oz") }
+        when (item.unit) {
+            "g", "ml", "lb", "kg", "oz" -> {
+                val each = when (item.unit) { "oz" -> if (ounceIsVolume && fluid != null) fluid.grams else 28.35; "lb" -> 453.6; "kg" -> 1000.0; else -> 1.0 }
+                // The amount said becomes the serving, so it can be scaled as a whole.
+                return make("${Numbers.trim(item.quantity)} ${item.unit}", each * item.quantity, 1.0)
+            }
+            null, "serving", "piece" -> Unit
+            else -> {
+                val word = if (item.unit == "strip") "slice" else item.unit
+                val matches = named.filter { Regex("""^1 (?:[\w/ ]+ )?$word\b""").containsMatchIn(it.label) && "yields" !in it.label }
+                (matches.firstOrNull { "medium" in it.label || "NFS" in it.label } ?: matches.firstOrNull { it.label.startsWith("1 $word") } ?: matches.firstOrNull()
+                    ?: named.firstOrNull { word == "slice" && it.label.startsWith("1 piece") })?.let { return it.food() }
+                val cup = named.firstOrNull { it.label.startsWith("1 cup") }?.grams ?: 240.0
+                val grams = when (item.unit) {
+                    "cup", "glass", "bowl" -> if (fluid != null) fluid.grams * 8 else cup
+                    "tablespoon" -> cup / 16; "teaspoon" -> named.firstOrNull { it.label.startsWith("1 tablespoon") }?.let { it.grams / 3 } ?: (cup / 48)
+                    "handful" -> 30.0; "can" -> if (fluid != null) fluid.grams * 12 else null; "bottle" -> if (fluid != null) fluid.grams * 16.9 else null
+                    else -> null
+                }
+                if (grams != null) return make("1 ${item.unit} (about ${grams.toInt()} g)", grams, item.quantity, "The amount is an estimate. Adjust it if you know the weight.")
+            }
+        }
+        val said = tokens(item.food)
+        val size = said.firstOrNull { it in listOf("small", "medium", "large") }
+        if (size != null) named.firstOrNull { it.label.startsWith("1 $size") }?.let { return it.food() }
+        // "2 eggs" or "a cookie": a portion named after the food itself, unless the word was a plural with no count ("peanuts").
+        val last = item.food.lowercase().split(' ').last()
+        val counted = item.quantity > 1 || singular(last) == last
+        val own = named.filter { p -> tokens(p.label.substringBefore('(')).let { t -> t.firstOrNull() == "1" && t.drop(1).any { it in e.head || it == "fruit" } && t.last() !in setOf("cup", "cone") } }
+        if (counted) (own.firstOrNull { typical != null && abs(it.grams - typical.grams) < 0.5 } ?: own.firstOrNull { Regex("medium|regular|NFS").containsMatchIn(it.label) }
+            ?: own.firstOrNull { !Regex("mini|thin|small|baby", RegexOption.IGNORE_CASE).containsMatchIn(it.label) })?.let { return it.food() }
+        if (item.quantity > 1 || typical == null) listOf("1 medium", "1 regular", "1 piece", "1 slice", "1 nut")
+            .firstNotNullOfOrNull { k -> named.firstOrNull { it.label.startsWith(k) } }?.let { return it.food() }
+        if (typical != null) {
+            val label = named.firstOrNull { abs(it.grams - typical.grams) < 0.5 }?.label ?: "1 typical serving"
+            return make("${label.nice()} (${Numbers.trim(typical.grams)} g)", typical.grams, item.quantity)
+        }
+        return named.firstOrNull()?.food() ?: make("100 g", 100.0, item.quantity, "No usual portion on file, so amounts are per 100 g.")
+    }
+
+    /** Menu items on file for a chain, or an empty list. */
+    fun restaurant(name: String): List<Food> {
+        val key = name.squash().removeSuffix("restaurant")
+        if (key.length < 3) return emptyList()
+        return data.second.filter { "meat only" !in it.name && it.name.substringBefore(',').squash().let { n -> n.startsWith(key) || (key.startsWith(n) && n.length > 5) } }.mapNotNull { e ->
+            val small = Regex("""^[\d.]+ (oz|g|fl oz|serving 100 g)$""")
+            val p = e.portions.filterNot { small.matches(it.label) }.let { ps -> ps.firstOrNull { it.grams >= 90 } ?: ps.maxByOrNull { it.grams } } ?: return@mapNotNull null
+            val name = e.name.replace(", analyzed 2006", "").nice()
+            if (p.label == "1 pizza") Food(name, "1 slice, an eighth (${(p.grams / 8).toInt()} g)", e.per100 * (p.grams / 800), source = "USDA")
+            else Food(name, "${p.label} (${p.grams.toInt()} g)", e.per100 * (p.grams / 100), source = "USDA")
+        }
+    }
+
+    /** Drops survey shorthand: "Bread, NS as to major flour, toasted" becomes "Bread, toasted". */
+    private fun String.nice() = replace(Regex(""",? (?:NS as to [^,]*|NFS)"""), "").replace("(NFS)", "").trim().tidy()
+}

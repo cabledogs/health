@@ -1,0 +1,118 @@
+package com.macrotrack.app
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import androidx.core.content.edit
+import com.macrotrack.core.Food
+import com.macrotrack.core.Macros
+import com.macrotrack.core.Profile
+import kotlinx.serialization.json.Json
+import java.security.KeyStore
+import java.time.LocalDate
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+data class FoodEntry(val id: Long, val name: String, val serving: String, val quantity: Double, val perServing: Macros, val source: String) {
+    val total get() = perServing * quantity
+}
+
+data class ExerciseEntry(val id: Long, val name: String, val minutes: Double, val kcal: Double)
+
+class Store(context: Context) : SQLiteOpenHelper(context, "macrotrack.db", null, 1) {
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE food(id INTEGER PRIMARY KEY, day INTEGER NOT NULL, name TEXT NOT NULL, serving TEXT NOT NULL, quantity REAL NOT NULL, kcal REAL NOT NULL, carbs REAL NOT NULL, fat REAL NOT NULL, protein REAL NOT NULL, source TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE exercise(id INTEGER PRIMARY KEY, day INTEGER NOT NULL, name TEXT NOT NULL, minutes REAL NOT NULL, kcal REAL NOT NULL)")
+        db.execSQL("CREATE TABLE weight(day INTEGER PRIMARY KEY, kg REAL NOT NULL)")
+        db.execSQL("CREATE INDEX food_day ON food(day)")
+        db.execSQL("CREATE INDEX exercise_day ON exercise(day)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = Unit
+
+    fun saveFood(day: LocalDate, f: Food, id: Long? = null) {
+        val v = ContentValues().apply {
+            put("day", day.toEpochDay()); put("name", f.name); put("serving", f.serving); put("quantity", f.quantity)
+            put("kcal", f.perServing.kcal); put("carbs", f.perServing.carbs); put("fat", f.perServing.fat)
+            put("protein", f.perServing.protein); put("source", f.source)
+        }
+        if (id == null) writableDatabase.insertOrThrow("food", null, v)
+        else writableDatabase.update("food", v, "id=?", arrayOf("$id"))
+    }
+
+    fun foods(day: LocalDate) = query("SELECT id,name,serving,quantity,kcal,carbs,fat,protein,source FROM food WHERE day=? ORDER BY id", day.toEpochDay()) {
+        FoodEntry(it.getLong(0), it.getString(1), it.getString(2), it.getDouble(3),
+            Macros(it.getDouble(4), it.getDouble(5), it.getDouble(6), it.getDouble(7)), it.getString(8))
+    }
+
+    fun saveExercise(day: LocalDate, name: String, minutes: Double, kcal: Double) {
+        writableDatabase.insertOrThrow("exercise", null, ContentValues().apply {
+            put("day", day.toEpochDay()); put("name", name); put("minutes", minutes); put("kcal", kcal)
+        })
+    }
+
+    fun exercises(from: LocalDate, to: LocalDate) =
+        query("SELECT id,name,minutes,kcal FROM exercise WHERE day BETWEEN ? AND ? ORDER BY day,id", from.toEpochDay(), to.toEpochDay()) {
+            ExerciseEntry(it.getLong(0), it.getString(1), it.getDouble(2), it.getDouble(3))
+        }
+
+    fun delete(table: String, id: Long) { writableDatabase.delete(table, "id=?", arrayOf("$id")) }
+
+    fun saveWeight(day: LocalDate, kg: Double) {
+        writableDatabase.insertWithOnConflict("weight", null, ContentValues().apply { put("day", day.toEpochDay()); put("kg", kg) }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun firstWeight() = query("SELECT kg FROM weight ORDER BY day LIMIT 1") { it.getDouble(0) }.firstOrNull()
+
+    private fun <T> query(sql: String, vararg args: Long, map: (Cursor) -> T): List<T> =
+        readableDatabase.rawQuery(sql, args.map { "$it" }.toTypedArray()).use { c -> buildList { while (c.moveToNext()) add(map(c)) } }
+}
+
+class Prefs(context: Context) {
+    private val p = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val secrets = context.getSharedPreferences("secrets", Context.MODE_PRIVATE)
+
+    var profile: Profile?
+        get() = p.getString("profile", null)?.let { runCatching { Json.decodeFromString(Profile.serializer(), it) }.getOrNull() }
+        set(v) = p.edit { putString("profile", v?.let { Json.encodeToString(Profile.serializer(), it) }) }
+    var metric get() = p.getBoolean("metric", false); set(v) = p.edit { putBoolean("metric", v) }
+    var burnGoal get() = p.getInt("burnGoal", 300); set(v) = p.edit { putInt("burnGoal", v) }
+    var minutesGoal get() = p.getInt("minutesGoal", 150); set(v) = p.edit { putInt("minutesGoal", v) }
+    var eatBack get() = p.getBoolean("eatBack", false); set(v) = p.edit { putBoolean("eatBack", v) }
+    var serverAddress get() = p.getString("server", null).orEmpty(); set(v) = p.edit { putString("server", v) }
+    var serverPin get() = p.getString("serverPin", null).orEmpty(); set(v) = p.edit { putString("serverPin", v) }
+    var serverCode get() = secret("serverCode"); set(v) = setSecret("serverCode", v)
+
+    /** The access code is encrypted with a key that never leaves the phone's secure storage. */
+    private fun key(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey("secrets", null) as? SecretKey)?.let { return it }
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+            init(KeyGenParameterSpec.Builder("secrets", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+        }.generateKey()
+    }
+
+    private fun secret(name: String): String {
+        val raw = secrets.getString(name, null) ?: return ""
+        return runCatching {
+            val bytes = Base64.decode(raw, Base64.NO_WRAP)
+            val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12)) }
+            String(c.doFinal(bytes, 12, bytes.size - 12))
+        }.getOrDefault("")
+    }
+
+    private fun setSecret(name: String, value: String) {
+        val v = value.trim()
+        if (v.isEmpty()) return secrets.edit { remove(name) }
+        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
+        secrets.edit { putString(name, Base64.encodeToString(c.iv + c.doFinal(v.toByteArray()), Base64.NO_WRAP)) }
+    }
+}

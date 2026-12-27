@@ -1,0 +1,101 @@
+package com.macrotrack.app
+
+import android.app.Application
+import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import com.macrotrack.core.*
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** Drives the real screens and database, and saves a picture of each to build/screens. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w400dp-h1100dp-xhdpi")
+class AppTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private fun shot(name: String) {
+        rule.waitForIdle()
+        File("build/screens").mkdirs()
+        rule.runOnUiThread {
+            val v = rule.activity.window.decorView
+            val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+            v.draw(android.graphics.Canvas(b))
+            File("build/screens/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+    private fun waitFor(text: String) = rule.waitUntil(5000) { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+
+    @Test fun mainFlow() {
+        val m = AppModel(RuntimeEnvironment.getApplication() as Application)
+        rule.setContent { MacroTheme { App(m) } }
+        waitFor("Build my daily goal")
+        rule.onNodeWithText("Build my daily goal").performClick()
+        shot("1-setup")
+        rule.onNodeWithText("Male").performClick()
+        rule.onNodeWithText("Age").performTextInput("40")
+        rule.onNodeWithText("Feet").performTextInput("5")
+        rule.onNodeWithText("Inches").performTextInput("10")
+        rule.onNodeWithText("Weight now").performTextInput("200")
+        rule.onNodeWithText("Goal weight").performTextInput("180")
+        rule.onNodeWithText("Build my goal").performScrollTo().performClick()
+        waitFor("calories a day")
+        waitFor("Started at 200 lb")
+        shot("2-goals")
+
+        rule.runOnIdle { m.tab = Tab.TODAY; m.addByHand() }
+        rule.onNodeWithText("Food").performTextInput("Oatmeal")
+        rule.onNodeWithText("Calories").performTextReplacement("150")
+        rule.onNodeWithText("Carbs").performTextReplacement("27")
+        rule.onNodeWithText("Fat").performTextReplacement("2.5")
+        rule.onNodeWithText("Protein").performTextReplacement("5")
+        rule.onNodeWithText("Servings").performTextReplacement("2")
+        shot("3-review")
+        rule.onNodeWithText("Add to diary").performClick()
+        waitFor("Oatmeal")
+        assertEquals(300.0, m.state.eaten.kcal, 0.01)
+        shot("4-today")
+
+        rule.onNodeWithText("Oatmeal").performScrollTo().performClick()
+        rule.onNodeWithText("Servings").performTextReplacement("1")
+        rule.onNodeWithText("Save").performClick()
+        rule.waitUntil(5000) { rule.waitForIdle(); m.state.eaten.kcal == 150.0 }
+        assertEquals(1, m.state.foods.size)
+
+        rule.onNodeWithText("Exercise").performClick()
+        rule.onAllNodesWithText("Log exercise")[1].performScrollTo().performClick()
+        waitFor("Logged")
+        assertEquals(Exercise.WALK.burned(30.0, 200 * 0.45359237), m.state.burned, 0.01)
+        shot("5-exercise")
+        val before = m.target!!.kcal
+        m.changeEatBack(true)
+        assertEquals(before + m.state.burned, m.target!!.kcal, 0.01)
+
+        rule.onNodeWithText("Eat out").performClick()
+        rule.onNodeWithText("Restaurant").performTextInput("Wendys")
+        rule.onNodeWithText("Find meals that fit").performClick()
+        waitFor("Fits your budget")
+        shot("6-eatout")
+        rule.runOnIdle { m.tab = Tab.TODAY; m.lookUp("two eggs and a slice of toast") }
+        waitFor("Check and add")
+        assertEquals(2, m.drafts.size)
+        shot("7-spoken")
+        rule.onNodeWithText("Cancel").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Delete Oatmeal").performScrollTo().performClick()
+        rule.waitUntil(5000) { rule.waitForIdle(); m.state.foods.isEmpty() }
+    }
+
+    @Test fun shortBarcodes() {
+        assertEquals("042100005264", expandUpcE("04252614"))
+        assertEquals("012345678905", expandUpcE("012345678905"))
+    }
+}
