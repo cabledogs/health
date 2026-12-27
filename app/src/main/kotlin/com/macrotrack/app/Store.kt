@@ -88,6 +88,8 @@ class Prefs(context: Context) {
         get() = p.getString("profile", null)?.let { runCatching { Json.decodeFromString(Profile.serializer(), it) }.getOrNull() }
         set(v) = p.edit { putString("profile", v?.let { Json.encodeToString(Profile.serializer(), it) }) }
     var metric get() = p.getBoolean("metric", false); set(v) = p.edit { putBoolean("metric", v) }
+    var accent get() = p.getString("accent", null).let { n -> Accent.entries.firstOrNull { it.name == n } } ?: Accent.BLUE; set(v) = p.edit { putString("accent", v.name) }
+    var brightness get() = p.getString("brightness", null).let { n -> Brightness.entries.firstOrNull { it.name == n } } ?: Brightness.PHONE; set(v) = p.edit { putString("brightness", v.name) }
     var burnGoal get() = p.getInt("burnGoal", 300); set(v) = p.edit { putInt("burnGoal", v) }
     var minutesGoal get() = p.getInt("minutesGoal", 150); set(v) = p.edit { putInt("minutesGoal", v) }
     var eatBack get() = p.getBoolean("eatBack", false); set(v) = p.edit { putBoolean("eatBack", v) }

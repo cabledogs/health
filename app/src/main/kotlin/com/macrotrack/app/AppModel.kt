@@ -71,6 +71,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var plan by mutableStateOf(prefs.profile?.let { runCatching { GoalCalculator.plan(it) }.getOrNull() }); private set
     var startWeight by mutableStateOf<Double?>(null); private set
     var metric by mutableStateOf(prefs.metric); private set
+    var accent by mutableStateOf(prefs.accent); private set
+    var brightness by mutableStateOf(prefs.brightness); private set
     var burnGoal by mutableStateOf(prefs.burnGoal); private set
     var minutesGoal by mutableStateOf(prefs.minutesGoal); private set
     var eatBack by mutableStateOf(prefs.eatBack); private set
@@ -229,6 +231,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         change { diary.saveWeight(LocalDate.now(), p.weightKg) }
     }
 
+    fun changeAccent(v: Accent) { accent = v; prefs.accent = v }
+    fun changeBrightness(v: Brightness) { brightness = v; prefs.brightness = v }
     fun changeMetric(v: Boolean) { metric = v; prefs.metric = v }
 
     fun signIn(typed: String, username: String, password: String) {

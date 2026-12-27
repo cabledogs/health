@@ -1,7 +1,9 @@
 package com.macrotrack.app
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.foundation.rememberScrollState
@@ -388,6 +390,8 @@ fun GoalsScreen(m: AppModel) = Page("Goals") {
         Muted("These are estimates for healthy adults, not medical advice. If you're pregnant, breastfeeding or have a health condition, check with your doctor first.")
     }
     HorizontalDivider()
+    Colors(m)
+    HorizontalDivider()
     HomeServer(m)
 }
 
@@ -409,6 +413,20 @@ private fun PlanSummary(m: AppModel, p: Plan, who: Profile) {
         }
         p.notes.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Colors(m: AppModel) {
+    Heading("Colors")
+    val dark = isDark(m.brightness)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Accent.entries.forEach { a ->
+            FilterChip(m.accent == a, { m.changeAccent(a) }, { Text(a.label) },
+                leadingIcon = { Box(Modifier.size(16.dp).background(if (dark) a.darkStrong else a.strong, CircleShape)) })
+        }
+    }
+    Choices(Brightness.entries, m.brightness, { it.label }, m::changeBrightness)
 }
 
 @Composable

@@ -6,7 +6,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.macrotrack.core.*
+import androidx.compose.ui.graphics.luminance
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,7 +39,7 @@ class AppTest {
 
     @Test fun mainFlow() {
         val m = AppModel(RuntimeEnvironment.getApplication() as Application)
-        rule.setContent { MacroTheme { App(m) } }
+        rule.setContent { MacroTheme(m.accent, m.brightness) { App(m) } }
         waitFor("Build my daily goal")
         rule.onNodeWithText("Build my daily goal").performClick()
         shot("1-setup")
@@ -52,6 +54,12 @@ class AppTest {
         waitFor("Started at 200 lb")
         shot("2-goals")
 
+        rule.onNodeWithText("Purple").performScrollTo().performClick()
+        rule.onNodeWithText("Dark").performScrollTo().performClick()
+        shot("2b-colors")
+        Prefs(RuntimeEnvironment.getApplication()).let { assertEquals(Accent.PURPLE to Brightness.DARK, it.accent to it.brightness) }
+        rule.runOnIdle { m.changeAccent(Accent.BLUE); m.changeBrightness(Brightness.PHONE) }
+
         rule.runOnIdle { m.tab = Tab.TODAY; m.addByHand() }
         rule.onNodeWithText("Food").performTextInput("Oatmeal")
         rule.onNodeWithText("Calories").performTextReplacement("150")
@@ -62,6 +70,11 @@ class AppTest {
         shot("3-review")
         rule.onNodeWithText("Add to diary").performClick()
         waitFor("Oatmeal")
+        for (a in Accent.entries) for (b in listOf(Brightness.LIGHT, Brightness.DARK)) {
+            rule.runOnIdle { m.changeAccent(a); m.changeBrightness(b) }
+            shot("theme-${a.name.lowercase()}-${b.name.lowercase()}")
+        }
+        rule.runOnIdle { m.changeAccent(Accent.BLUE); m.changeBrightness(Brightness.PHONE) }
         assertEquals(300.0, m.state.eaten.kcal, 0.01)
         shot("4-today")
 
@@ -112,6 +125,19 @@ class AppTest {
         rule.onNodeWithText("Cancel").performScrollTo().performClick()
         rule.onNodeWithContentDescription("Delete Oatmeal").performScrollTo().performClick()
         rule.waitUntil(5000) { rule.waitForIdle(); m.state.foods.isEmpty() }
+    }
+
+    @Test fun colorsAreReadable() {
+        fun contrast(a: androidx.compose.ui.graphics.Color, b: androidx.compose.ui.graphics.Color): Float {
+            val (hi, lo) = listOf(a.luminance(), b.luminance()).sortedDescending()
+            return (hi + .05f) / (lo + .05f)
+        }
+        for (a in Accent.entries) for (dark in listOf(false, true)) scheme(a, dark).run {
+            val pairs = listOf(primary to surface, primary to surfaceContainerHigh, onPrimary to primary, onPrimaryContainer to primaryContainer, onSurface to surface,
+                onSurfaceVariant to surface, onSurfaceVariant to surfaceContainer, onSurfaceVariant to surfaceContainerHighest, error to surface, inversePrimary to inverseSurface)
+            pairs.forEachIndexed { i, (x, y) -> assertTrue("$a dark=$dark pair $i is ${contrast(x, y)}", contrast(x, y) >= 4.5f) }
+            for (n in listOf(NutrientColors.carbs, NutrientColors.fat, NutrientColors.protein)) assertTrue("$a $dark $n", contrast(n, surface) >= 2f)
+        }
     }
 
     @Test fun shortBarcodes() {
