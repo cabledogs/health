@@ -144,8 +144,12 @@ fun main(args: Array<String>) {
     val products = FoodDatabase(OkHttpClient.Builder().callTimeout(10, TimeUnit.SECONDS).build())
     val gemini = GeminiClient(OkHttpClient(), key, model, fastModel = fast, local = local, products = products::search)
     if (args.firstOrNull() == "homeai") {
+        val before = local?.loaded()
         val (ok, line) = gemini.checkLocal() ?: (false to "LOCAL_AI_URL isn't set, so everything goes to Gemini.")
-        println(line); exitProcess(if (ok) 0 else 1)
+        println(line)
+        // The server only unloads the AI after questions of its own.
+        if (before == false) local.unload()
+        exitProcess(if (ok) 0 else 1)
     }
     if (args.firstOrNull() == "gemini") {
         val results = gemini.check()
@@ -158,6 +162,7 @@ fun main(args: Array<String>) {
     val server = Server(gemini, accounts, limit, Identity(folder), ServerClient.DEFAULT_PORT, menus)
     server.start()
     menus.start()
+    local?.unloadAfter(10, TimeUnit.MINUTES)
     println("MacroTrack server is running on port ${server.port} with ${if (local == null) model else "your own AI" + if (key.isEmpty()) "" else " first and $model as the fallback"}, up to $limit AI requests a day.")
     if (accounts.users().isEmpty()) println("No accounts yet. Create one with: docker exec -it macrotrack-server account add NAME")
 }

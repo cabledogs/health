@@ -30,8 +30,13 @@ docker build -t macrotrack-server build
 ```bash
 docker run -d --name macrotrack-server --restart unless-stopped -p 1987:1987 --user 99:100 --env-file key.env -v /mnt/user/appdata/macrotrack/data:/data macrotrack-server
 ```
-Then create your account as described under [Accounts](#accounts). To update later, run `docker rm -f macrotrack-server`, then the `cd` folder, download,
-build and run commands again. Your accounts are kept in `data`.
+Then create your account as described under [Accounts](#accounts). Your accounts are kept in `data`.
+
+To update later, run this. It downloads, builds and restarts everything, and puts the previous version back if the new one doesn't start:
+
+```bash
+bash /mnt/user/appdata/macrotrack/build/update.sh
+```
 
 ## Accounts
 
@@ -150,13 +155,16 @@ numbers go to Gemini, not the whole meal. If Gemini fails too, your own AI gives
 
 With `LOCAL_AI_URL` set, `GEMINI_API_KEY` can be left out. The last row of the table then doesn't work, and the app says so when something needs it.
 
-On Unraid, start it like this. The first start downloads about 3.5 GB. `/dev/dri` is the graphics card, and `172.17.0.1` keeps it reachable only from this machine.
+On Unraid, start it like this. It downloads about 3.5 GB when it's first used. `/dev/dri` is the graphics card, and `172.17.0.1` keeps it reachable only from this machine.
 
 ```bash
-docker run -d --name macrotrack-ai --restart unless-stopped --device /dev/dri -p 172.17.0.1:8081:8080 -v /mnt/user/appdata/macrotrack/ai:/root/.cache ghcr.io/ggml-org/llama.cpp:server-vulkan -hf Qwen/Qwen3-VL-4B-Instruct-GGUF:Q4_K_M -c 6144 -np 1 --image-max-tokens 1024 --cache-ram 0 --sleep-idle-seconds 900
+cd /mnt/user/appdata/macrotrack && mkdir -p ai && cp build/ai.ini ai/macrotrack.ini
+```
+```bash
+docker run -d --name macrotrack-ai --restart unless-stopped --device /dev/dri -p 172.17.0.1:8081:8080 --health-interval 5m -v /mnt/user/appdata/macrotrack/ai:/root/.cache ghcr.io/ggml-org/llama.cpp:server-vulkan --models-preset /root/.cache/macrotrack.ini --models-max 1
 ```
 
-After 15 minutes without use it frees the card's memory for things like Plex, so the next photo takes a little longer.
+After 10 minutes without use, the server shuts the AI down, which frees the graphics card's memory and nearly all of the container's. It starts again by itself, so the next photo takes a little longer.
 
 Then tell the server about it, and recreate the `macrotrack-server` container:
 
@@ -176,4 +184,4 @@ If that takes more than about 15 seconds, it's probably not using the graphics c
 docker run --rm --device /dev/dri ghcr.io/ggml-org/llama.cpp:server-vulkan --list-devices
 ```
 
-**Update:** `git pull`, then `docker compose up -d --build`.
+**Update with Docker Compose:** `git pull`, then `docker compose up -d --build`.

@@ -7,13 +7,48 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
 
 /** An AI on the same machine or network, run by llama.cpp or anything else that speaks the OpenAI chat format. */
 class LocalAi(http: OkHttpClient, base: String, private val seconds: Long = 30) {
     private val http = http.newBuilder().connectTimeout(2, TimeUnit.SECONDS).readTimeout(5, TimeUnit.MINUTES).build()
-    private val url = base.trimEnd('/').removeSuffix("/v1") + "/v1/chat/completions"
+    private val root = base.trimEnd('/').removeSuffix("/v1")
+    private val url = "$root/v1/chat/completions"
+
+    // ---- Letting go of the memory ----
+
+    /** Questions share it, and unloading needs it alone. */
+    private val inUse = ReentrantReadWriteLock()
+    private val timer by lazy { Executors.newSingleThreadScheduledExecutor { Thread(it, "ai idle").apply { isDaemon = true } } }
+    private var idleMillis = 0L
+    private var next: ScheduledFuture<*>? = null
+
+    /** From now on, unloads the AI once nobody has needed it for this long. It loads again by itself with the next question. */
+    fun unloadAfter(time: Long, unit: TimeUnit) { idleMillis = unit.toMillis(time); used() }
+
+    @Synchronized private fun used() { if (idleMillis > 0) { next?.cancel(false); next = timer.schedule(::unload, idleMillis, TimeUnit.MILLISECONDS) } }
+
+    /** Does nothing while a question is being answered, or with an AI that can't unload. */
+    fun unload() {
+        if (!inUse.writeLock().tryLock()) return
+        try {
+            val body = buildJsonObject { put("model", MODEL) }.toString().toRequestBody("application/json".toMediaType())
+            http.newBuilder().callTimeout(20, TimeUnit.SECONDS).build().newCall(Request.Builder().url("$root/models/unload?wait=1").post(body).build()).execute().close()
+        } catch (_: IOException) { } finally { inUse.writeLock().unlock() }
+    }
+
+    /** Whether it takes up memory now. Null when the AI doesn't say. */
+    fun loaded(): Boolean? = try {
+        http.newBuilder().callTimeout(5, TimeUnit.SECONDS).build().newCall(Request.Builder().url("$root/models").build()).execute().use { r ->
+            val it = Json.parseToJsonElement(r.body?.string().orEmpty()).jsonObject["data"].arr().mapNotNull { it.obj() }.firstOrNull { it["id"].str() == MODEL }
+            it?.get("status").obj()?.get("value").str()?.let { it != "unloaded" }
+        }
+    } catch (_: Exception) { null }
 
     /** How many people are waiting for an answer, and the menu reading that has to make way for them. */
     private val waiting = AtomicInteger()
@@ -33,9 +68,11 @@ class LocalAi(http: OkHttpClient, base: String, private val seconds: Long = 30) 
 
     private class MadeWay : Exception()
 
-    private fun send(prompt: String, photos: List<Attachment>, schema: JsonObject, seconds: Long, maxTokens: Int, background: Boolean = false): JsonObject {
+    private fun send(prompt: String, photos: List<Attachment>, schema: JsonObject, seconds: Long, maxTokens: Int, background: Boolean = false): JsonObject = try { inUse.read { answer(prompt, photos, schema, seconds, maxTokens, background) } } finally { used() }
+
+    private fun answer(prompt: String, photos: List<Attachment>, schema: JsonObject, seconds: Long, maxTokens: Int, background: Boolean): JsonObject {
         val body = buildJsonObject {
-            put("temperature", 0); put("max_tokens", maxTokens)
+            put("model", MODEL); put("temperature", 0); put("max_tokens", maxTokens)
             putJsonArray("messages") { addJsonObject {
                 put("role", "user")
                 putJsonArray("content") {
@@ -65,6 +102,9 @@ class LocalAi(http: OkHttpClient, base: String, private val seconds: Long = 30) 
     }
 
     companion object {
+        /** What server/ai.ini calls it. An AI that runs only one model ignores the name. */
+        const val MODEL = "macrotrack"
+
         /** Whether the calories fit the carbs, fat and protein. Fiber counts as carbs but hardly adds calories, so they may be lower. */
         fun addsUp(m: Macros): Boolean {
             val fixed = m.fat * 9 + m.protein * 4

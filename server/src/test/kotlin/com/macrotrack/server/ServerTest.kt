@@ -14,6 +14,27 @@ import kotlin.test.*
 
 /** The app's client talking to the real server, with only Gemini faked. */
 class ServerTest {
+    /** The AI is unloaded once it's idle, never during a question, and the next question works as usual. */
+    @Test fun idleAi() {
+        val paths = java.util.concurrent.CopyOnWriteArrayList<String>(); val answering = java.util.concurrent.atomic.AtomicBoolean()
+        val home = MockWebServer().apply {
+            dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                    val body = request.body.readUtf8()
+                    if (request.method == "GET") return MockResponse().setBody("""{"data":[{"id":"macrotrack","status":{"value":"unloaded"}}]}""")
+                    assertTrue("\"model\":\"macrotrack\"" in body)
+                    if (request.path!!.startsWith("/models/unload")) { assertFalse(answering.get()); paths += "unload" }
+                    else { answering.set(true); paths += "ask"; Thread.sleep(700); answering.set(false) }
+                    return MockResponse().setBody("""{"choices":[{"message":{"content":"{}"}}]}""")
+                }
+            }; start()
+        }
+        val ai = LocalAi(OkHttpClient(), home.url("/v1/").toString()); assertEquals(false, ai.loaded())
+        ai.unloadAfter(300, java.util.concurrent.TimeUnit.MILLISECONDS)
+        ai.ask("a", emptyList(), kotlinx.serialization.json.JsonObject(emptyMap())); Thread.sleep(900); ai.ask("b", emptyList(), kotlinx.serialization.json.JsonObject(emptyMap())); Thread.sleep(900)
+        assertEquals(listOf("ask", "unload", "ask", "unload"), paths.toList()); home.shutdown()
+    }
+
     private val google = MockWebServer().apply { start() }
     private val folder = createTempDirectory().toFile()
     private val identity = Identity(folder)
