@@ -20,8 +20,10 @@ import javax.net.ssl.SSLException
 @Serializable data class RecipeRequest(val text: String)
 @Serializable data class LabelRequest(val jpegBase64: String)
 @Serializable data class RestaurantRequest(val name: String, val budget: Macros, val web: Boolean = false, val find: String? = null)
-@Serializable data class WebsiteRequest(val name: String, val link: String)
-@Serializable data class ServerReply(val foods: List<Food> = emptyList(), val error: String? = null, val token: String? = null, val name: String? = null, val ideas: List<PlanIdea> = emptyList())
+@Serializable data class WebsiteRequest(val name: String, val link: String, val page: String? = null)
+/** Where a menu came from: when its website was last checked, in milliseconds, and whether the server is looking at it right now. */
+@Serializable data class MenuInfo(val place: String, val site: String, val checked: Long = 0, val checking: Boolean = false, val problem: String? = null)
+@Serializable data class ServerReply(val foods: List<Food> = emptyList(), val error: String? = null, val token: String? = null, val name: String? = null, val ideas: List<PlanIdea> = emptyList(), val menu: MenuInfo? = null)
 
 /** The home server couldn't be reached at all, so the phone's own data should be used. */
 class ServerDownException(cause: Throwable? = null) : Exception("Your server didn't answer.", cause)
@@ -41,11 +43,13 @@ class ServerClient(http: OkHttpClient, private val address: () -> String, privat
     fun readPhoto(jpegBase64: String) = call("v1/label", json.encodeToString(LabelRequest.serializer(), LabelRequest(jpegBase64)), quickHttp).foods
     /** Uses the menus saved on the server, or searches the web when [web] is set. */
     fun restaurant(name: String, budget: Macros, web: Boolean) = call("v1/restaurant", json.encodeToString(RestaurantRequest.serializer(), RestaurantRequest(name, budget, web))).foods
+    /** The same with news about the menu itself. With [dish], what matches it whether or not it fits. */
+    fun menu(name: String, budget: Macros, dish: String? = null) = call("v1/restaurant", json.encodeToString(RestaurantRequest.serializer(), RestaurantRequest(name, budget, find = dish)))
 
     /** Dishes on a restaurant's menu that match [dish], whether or not they fit. A blank one asks for the whole menu. */
     fun dishes(name: String, dish: String) = call("v1/restaurant", json.encodeToString(RestaurantRequest.serializer(), RestaurantRequest(name, Macros(), find = dish))).foods
-    /** Has the server read a restaurant's website and keep following it. The reply has the name it was saved under. */
-    fun addWebsite(name: String, link: String) = call("v1/restaurant/add", json.encodeToString(WebsiteRequest.serializer(), WebsiteRequest(name, link)))
+    /** Has the server read a restaurant's website and keep following it. The reply has the name it was saved under. [page] is its HTML when the phone had to open it. */
+    fun addWebsite(name: String, link: String, page: String? = null) = call("v1/restaurant/add", json.encodeToString(WebsiteRequest.serializer(), WebsiteRequest(name, link, page)))
 
     private fun call(path: String, body: String, http: OkHttpClient = this.http): ServerReply {
         val url = parseAddress(address()) ?: throw LookupException("The server address in Goals isn't valid.")

@@ -88,12 +88,13 @@ Looking up restaurants doesn't use Gemini or count toward `DAILY_LIMIT`:
 - **Saved menus** for over 50 chains, plus Skyline Chili, Gold Star Chili and Frisch's Big Boy (whose numbers are from 2018 or earlier).
 - **Local places** read from their own websites: Pinchers, Doc Ford's, El Nopal, Valle Escondido and Montgomery Inn to begin with.
 
-Once a day, and when it first starts, the server refreshes the list of chains and the saved menus, and opens each local place's menu page. When a page has changed, Gemini
-reads it again. For places added by website, that covers the menu and nutrition pages found there. Anything that fails is retried hourly, up to four times. New dishes are marked "New on the menu" in the app for 30 days and listed in `docker logs macrotrack-server`.
-The starting five don't publish nutrition, so their numbers are Gemini's estimates. Published numbers are used where a restaurant has them, and the app says which is which. If a page can't be read, the last menu is kept.
+Once a day, and when it first starts, the server refreshes the list of chains and the saved menus, and opens each local place's menu page. It does the same when someone
+looks a place up and the last check is over an hour old: they get the saved menu right away, and changes show up in the app when they're found. When a page has changed,
+your own AI reads what's new on it, or Gemini reads all of it if there is no AI at home or it fails. For places added by website, that covers the menu and nutrition pages found there. Anything that fails is retried hourly, up to four times. New dishes are marked "New on the menu" in the app for 30 days and listed in `docker logs macrotrack-server`.
+The starting five don't publish nutrition, so their numbers are estimates. Published numbers are used where a restaurant has them, and the app says which is which. If a page can't be read, the last menu is kept.
 
 To add a restaurant from the app, open Eat out and enter its website. The server looks through the site for nutrition and menu pages, PDFs included, and follows the
-restaurant from then on. Each reading counts as one AI request toward `DAILY_LIMIT`. Links to devices on your home network are refused.
+restaurant from then on. Your own AI reads a menu piece by piece, which can take a while; the dishes it has so far can already be looked up, and it stops whenever someone logs a meal. Adding a website counts as one request toward `DAILY_LIMIT`. Links to devices on your home network are refused.
 
 From the Unraid terminal:
 
@@ -106,7 +107,7 @@ docker exec macrotrack-server menu add "Restaurant name" https://their-site.exam
 
 `menu remove "Restaurant name"` stops following a place, including ones added in the app, and `menu check` checks now.
 
-Some sites don't let servers read them; `menu list` shows that as a problem. For those, make a folder named after the restaurant inside `menus` in the data folder
+Some sites only let people in. The app then opens the site on the phone, and its "Read this menu" button sends the page to the server. Those menus are saved too, but the server can't check them for changes. `menu list` shows such problems. You can also make a folder named after the restaurant inside `menus` in the data folder
 (`/mnt/user/appdata/macrotrack/data/menus/Restaurant name` on Unraid), put photos or a PDF of the menu in it, and run `menu check`.
 
 **Cost and privacy.** Get a key at https://aistudio.google.com/apikey. API use is billed separately from the
@@ -141,7 +142,8 @@ Optional. A small AI on your own graphics card can do most of the work, with Gem
 | Meals you type or say | splits them into foods | a food isn't in any of the lists below, or something you said got lost |
 | Photos of food | names what it sees and how much | a food isn't in any of the lists below |
 | Meal ideas from the planner | thinks up the dishes; USDA has the numbers | it has no usable ideas |
-| Recipes, reading a restaurant's website, searching the web | can't | always |
+| Menus on restaurants' websites, PDFs and photos | lists the dishes and what's on the plate; the restaurant or USDA has the numbers | a dish has foods without numbers, or it can't read the menu |
+| Recipes, searching the web | can't | always |
 
 Small AIs remember nutrition badly, so yours never makes up the numbers. They come from USDA's list, Open Food Facts and restaurant menus. Only the foods without
 numbers go to Gemini, not the whole meal. If Gemini fails too, your own AI gives a rough estimate. Portions judged from a photo are rough either way, so check them.

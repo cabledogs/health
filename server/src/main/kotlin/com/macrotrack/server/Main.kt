@@ -49,6 +49,7 @@ class Server(private val gemini: GeminiClient, private val accounts: Accounts, p
             val token = x.requestHeaders.getFirst("Authorization").orEmpty().removePrefix("Bearer ")
             accounts.userFor(token) ?: return reply(x, 401, ServerReply(error = "Sign in to your server again under Goals."))
             var savedAs: String? = null
+            var about: MenuInfo? = null
             var ideas = emptyList<PlanIdea>()
             val work: () -> List<Food> = when (path) {
                 "/v1/logout" -> { accounts.logout(token); return reply(x, 200, ServerReply()) }
@@ -62,17 +63,17 @@ class Server(private val gemini: GeminiClient, private val accounts: Accounts, p
                 "/v1/label" -> json.decodeFromString(LabelRequest.serializer(), body).let { r -> { gemini.readPhoto(r.jpegBase64) } }
                 "/v1/restaurant" -> json.decodeFromString(RestaurantRequest.serializer(), body).let { r ->
                     // Saved menus need no AI, so they don't count toward the daily limit.
-                    if (!r.web) return reply(x, 200, ServerReply(menus.restaurant(r.name.take(200), r.budget, r.find?.take(80)))).also { println("$path answered without Gemini") }
+                    if (!r.web) return reply(x, 200, menus.restaurant(r.name.take(200), r.budget, r.find?.take(80)).let { ServerReply(it, menu = menus.lookedUp(r.name.take(200), it)) }).also { println("$path answered without Gemini") }
                     ({ gemini.restaurant(r.name.take(200), r.budget) })
                 }
-                "/v1/restaurant/add" -> json.decodeFromString(WebsiteRequest.serializer(), body).let { r -> { menus.follow(r.name.take(200), r.link.take(1000)).let { savedAs = it.first; it.second } } }
+                "/v1/restaurant/add" -> json.decodeFromString(WebsiteRequest.serializer(), body).let { r -> { menus.follow(r.name.take(200), r.link.take(1000), r.page).let { savedAs = it.first; about = menus.lookedUp(it.first, it.second); it.second } } }
                 else -> return reply(x, 404, ServerReply(error = "The app and server versions don't match."))
             }
             if (!allow()) return reply(x, 429, ServerReply(error = "Your server reached its limit of $dailyLimit AI requests for today."))
             val started = System.nanoTime()
             val foods = work()
             println("$path ok, ${if (ideas.isEmpty()) "${foods.size} foods" else "${ideas.size} ideas"}, ${(System.nanoTime() - started) / 1_000_000} ms")
-            reply(x, 200, ServerReply(foods, name = savedAs, ideas = ideas))
+            reply(x, 200, ServerReply(foods, name = savedAs, ideas = ideas, menu = about))
         } catch (e: SerializationException) {
             reply(x, 400, ServerReply(error = "The app and server versions don't match."))
         } catch (e: LookupException) {
@@ -152,7 +153,7 @@ fun main(args: Array<String>) {
         println(when { results.all { it.first } -> "Your Gemini key is working."; results.any { it.first } -> "Your Gemini key is working, but one model isn't answering. The app uses the other one meanwhile."; else -> "Gemini isn't working yet. The lines above say why." })
         exitProcess(if (results.any { it.first }) 0 else 1)
     }
-    val menus = Menus(folder, OkHttpClient(), gemini.takeIf { key.isNotEmpty() }, System.getenv("HFF_API_KEY")?.trim()?.ifEmpty { null })
+    val menus = Menus(folder, OkHttpClient(), gemini.takeIf { key.isNotEmpty() }, System.getenv("HFF_API_KEY")?.trim()?.ifEmpty { null }, reader = local?.let(::MenuReader))
     gemini.dishes = { place, dish -> menus.restaurant(place, Macros(), dish) }
     val server = Server(gemini, accounts, limit, Identity(folder), ServerClient.DEFAULT_PORT, menus)
     server.start()

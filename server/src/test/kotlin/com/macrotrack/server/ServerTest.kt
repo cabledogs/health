@@ -320,6 +320,64 @@ class ServerTest {
         for (l in listOf("https://127.0.0.1:${server.port}/health", "https://192.168.1.1/", "https://[::1]/", "https://100.64.0.1/", "http://10.0.0.1/")) assertTrue("home network" in assertFailsWith<LookupException> { guarded.follow("X", l) }.message!!, l)
     }
 
+    @Test fun menusReadAtHome() {
+        serve(); follow()
+        val home = MockWebServer().apply { start() }; val asked = ArrayList<String>()
+        // Lists the dishes of the part it's shown, each with a plate of food.
+        home.dispatcher = object : Dispatcher() { override fun dispatch(request: RecordedRequest): MockResponse {
+            val part = Json.parseToJsonElement(request.body.readUtf8()).jsonObject["messages"]!!.jsonArray[0].jsonObject["content"]!!.jsonArray.last().jsonObject["text"]!!.jsonPrimitive.content.substringAfterLast("<menu>").substringBefore("</menu>")
+            synchronized(asked) { asked += part }
+            val dishes = Regex("([A-Z][a-z]+ [a-z]+) \\d+").findAll(part).map { it.groupValues[1] }.distinct().joinToString { """{"name":"$it","kcal":0,"foods":[${if ("mystery" in it) "\"9 oz zzyzx\"" else "\"6 oz grilled chicken breast\",\"3 cup toasted bun\""}]}""" }
+            return MockResponse().setBody(buildJsonObject { putJsonArray("choices") { addJsonObject { putJsonObject("message") { put("content", """{"dishes":[$dishes,{"name":"Made up","kcal":0,"foods":["6 oz steak"]}]}""") } } } }.toString())
+        } }
+        var now = 10_000_000_000L
+        val reader = MenuReader(LocalAi(OkHttpClient(), home.url("/").toString()))
+        val m = Menus(folder, OkHttpClient(), null, null, site, "$site/list.csv", { day }, 0, homeNetwork = true, reader = reader, clock = { now })
+        // Bare prices count as a menu, and breakfast has a page of its own.
+        fun menu(vararg extra: String) = "<h2>Sandwiches</h2>" + (listOf("Chicken melt", "Turkey club", "House burger", "Patty melt", "Fish sandwich", "Pork sandwich", "Steak sandwich", "Veggie wrap", "Tuna melt", "Garden burger") + extra).joinToString("") { "<p>$it 12</p>" }
+        pages["/"] = "<title>Square Cafe</title><a href='/breakfast'>BREAKFAST</a>" + menu()
+        pages["/breakfast"] = "<h2>Sides</h2>" + (1..10).joinToString("") { "<p>Egg plate${"abcdefghij"[it - 1]} 9</p>" }
+        val (name, foods) = m.follow("", "$site/")
+        assertEquals("Square Cafe", name); assertEquals(20, foods.size); assertTrue(foods.none { it.name == "Made up" })
+        foods.first().let { assertTrue(it.perServing.kcal in 430.0..560.0, "${it.perServing}"); assertTrue("your own AI" in it.note!! && "1 toasted bun" in it.serving, it.serving) }
+        // Looked up again: the saved menu, at once, and only a stale one is checked.
+        fun lookUp() = m.restaurant("square cafe", Macros(), "").let { it to m.lookedUp("square cafe", it)!! }
+        fun settled(): Pair<List<Food>, MenuInfo> { repeat(200) { lookUp().let { if (!it.second.checking) return it }; Thread.sleep(20) }; error("still checking") }
+        val visits = web.requestCount; val questions = asked.size
+        lookUp().let { (f, i) -> assertEquals(20, f.size); assertFalse(i.checking); assertEquals(now, i.checked) }; assertEquals(visits, web.requestCount)
+        now += 2 * 3_600_000; assertTrue(lookUp().second.checking); settled().let { assertEquals(now, it.second.checked) }
+        assertTrue(web.requestCount > visits); assertEquals(questions, asked.size)
+        // Only what's new is read, and what's gone goes.
+        pages["/"] = "<title>Square Cafe</title><a href='/breakfast'>BREAKFAST</a>" + menu("Lobster roll").replace("<p>Tuna melt 12</p>", ""); now += 2 * 3_600_000
+        assertTrue(lookUp().second.checking)
+        settled().first.let { f -> assertEquals(20, f.size); assertTrue("New" in f.single { it.name == "Lobster roll" }.note!!); assertTrue(f.none { it.name == "Tuna melt" }) }
+        asked.drop(questions).let { new -> assertEquals(1, new.size); assertTrue("Lobster" in new[0] && "Turkey club" !in new[0], new[0]) }
+        // A site that shuts servers out keeps its menu, and a page from the phone adds to it.
+        pages.remove("/"); now += 2 * 3_600_000; lookUp(); settled().let { (f, i) -> assertEquals(20, f.size); assertTrue("doesn't let servers" in i.problem!!) }
+        assertEquals(21, m.follow("Square Cafe", "$site/", "<h2>Desserts</h2><p>Apple pie 7</p>" + menu()).second.count { it.name != "Tuna melt" })
+        assertNull(m.lookedUp("Chipotle", m.restaurant("Chipotle", Macros())))
+        // Gemini only gets the dishes without numbers.
+        val both = Menus(folder, OkHttpClient(), gemini, null, site, "$site/list.csv", { day }, 0, homeNetwork = true, reader = reader)
+        pages["/two"] = menu("House mystery"); google.enqueue(menuAnswer("House mystery"))
+        assertEquals(11, both.follow("Two", "$site/two").second.size)
+        google.takeRequest().body.readUtf8().let { assertTrue("House mystery" in it && "Turkey club" !in it) }
+        // A slow AI doesn't hold anyone up.
+        home.dispatcher = object : Dispatcher() { override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(500).setHeadersDelay(2, java.util.concurrent.TimeUnit.SECONDS) }
+        val slow = Menus(folder, OkHttpClient(), null, null, site, "$site/list.csv", { day }, 0, homeNetwork = true, reader = reader, wait = 1)
+        pages["/slow"] = menu(); assertEquals(0, slow.follow("Slow", "$site/slow").second.size); assertTrue(slow.lookedUp("Slow", emptyList())!!.checking); assertTrue("Slow" in slow.sources())
+        home.shutdown()
+    }
+
+    @Test fun peopleGoBeforeMenus() {
+        val home = MockWebServer().apply { start() }; val ai = LocalAi(OkHttpClient(), home.url("/").toString())
+        fun say(t: String) = MockResponse().setBody("""{"choices":[{"message":{"content":"{\"a\":\"$t\"}"}}]}""")
+        home.enqueue(say("menu").setHeadersDelay(8, java.util.concurrent.TimeUnit.SECONDS)); home.enqueue(say("person")); home.enqueue(say("menu"))
+        val menu = java.util.concurrent.CompletableFuture.supplyAsync { ai.ask("menu", emptyList(), JsonObject(emptyMap()), 60, waiting = false).toString() }
+        home.takeRequest(); val from = System.nanoTime()
+        assertTrue("person" in ai.ask("person", emptyList(), JsonObject(emptyMap())).toString()); assertTrue(System.nanoTime() - from < 5e9)
+        assertTrue("menu" in menu.get()); runCatching { home.shutdown() }
+    }
+
     @Test fun lookups() {
         serve(); follow()
         pages["/api/v1/restaurants"] = """{"restaurants":[{"name":"Chili's Grill & Bar","slug":"chilis-grill-bar","item_count":198}]}"""

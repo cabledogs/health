@@ -83,6 +83,7 @@ fun App(m: AppModel) {
             }
         }
     }
+    m.site?.let { SiteScreen(m, it) }
     m.busy?.let { label ->
         AlertDialog({}, confirmButton = { TextButton(m::cancel) { Text("Cancel") } }, text = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {

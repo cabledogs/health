@@ -217,16 +217,18 @@ fun EatOutScreen(m: AppModel) {
 
         m.restaurant?.let { r ->
             Heading(r.name)
-            val unknown = r.results.isEmpty() && !r.fromWeb && r.dish.isNullOrEmpty()
+            val unknown = r.menu == null && r.results.isEmpty() && !r.fromWeb && r.dish.isNullOrEmpty()
             when {
                 unknown -> Text("That restaurant isn't on file. What kind of food do they serve?")
                 r.results.isEmpty() && r.fromWeb -> Text("No menu found. Check the spelling or add the city.")
+                r.results.isEmpty() && r.dish.isNullOrEmpty() -> {}
                 r.results.isEmpty() -> Text("Nothing called \"${r.dish}\" was found there. Try one word, or leave the dish empty for the whole menu.")
                 r.dish == null && r.results.none { it.fits } -> Text("Nothing here fits that budget. These are the closest.")
             }
             if (unknown) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                 for (kind in listOf("Mexican", "Chinese", "Italian", "American")) AssistChip({ "${r.name} $kind".let { if (r.dish != null) m.findDishes(it, "") else m.findMeals(it, share) } }, { Text(kind) })
             }
+            r.menu?.let { MenuNews(m, it, r.results.isEmpty()) }
             val links = LocalUriHandler.current
             if (r.results.any { it.food.source == "HealthyFastFood" }) TextButton({ links.openUri("https://healthyfastfood.org") }) { Text("Nutrition data: HealthyFastFood") }
             if (r.results.size > MOST_DISHES) Muted("Showing $MOST_DISHES of ${r.results.size} dishes. Type a dish above to find others.")
@@ -267,12 +269,29 @@ fun EatOutScreen(m: AppModel) {
 
 private const val MOST_DISHES = 60
 
+/** Says how fresh a website's menu is, and that a new check is under way. */
+@Composable
+private fun MenuNews(m: AppModel, i: MenuInfo, empty: Boolean) {
+    val checked = if (i.checked == 0L) null else android.text.format.DateUtils.getRelativeTimeSpanString(i.checked, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString()
+    when {
+        i.checking -> {
+            Muted(if (empty) "Your server is reading this menu for the first time. Dishes show up here as it goes, and you can keep using the app." else "This is the saved menu" + (checked?.let { ", last checked $it" } ?: "") + ". Your server is looking for changes now.")
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        i.problem != null -> {
+            Muted((if (empty) "This menu couldn't be read: " else "This is the saved menu. The last check failed: ") + i.problem + ".")
+            TextButton({ m.site = SiteToOpen(i.place, i.site) }) { Text("Open its website and read it here") }
+        }
+        checked != null -> Muted("Menu saved from the restaurant's website, checked $checked.")
+    }
+}
+
 @Composable
 private fun AddWebsite(m: AppModel, name: String) {
     var site by rememberSaveable { mutableStateOf("") }
     Heading("Add a restaurant's website")
     if (!m.hasServer) { Muted("Your home server reads the website, so sign in to it under Goals first."); return }
-    Muted("Your server finds the menu and nutrition on it. Where the restaurant doesn't publish nutrition, Gemini estimates it.")
+    Muted("Your server finds the menu, saves it, and checks for changes when you look it up again. Where the restaurant doesn't publish nutrition, your server estimates it.")
     OutlinedTextField(site, { site = it }, Modifier.fillMaxWidth(), label = { Text("Website") }, placeholder = { Text("pinchersusa.com") }, singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done))
     Muted(if (name.isBlank()) "It's saved under the website's own name, or the one you type in Restaurant above." else "It's saved as \"${name.trim()}\", from Restaurant above.")

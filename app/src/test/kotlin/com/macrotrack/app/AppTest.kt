@@ -364,6 +364,28 @@ class AppTest {
         AppModel(app).let { assertEquals("Chicken burrito bowl", it.keptIdeas.single().name); assertEquals("rice, black beans", it.planHave) }
     }
 
+    @Test fun websiteMenus() {
+        val m = AppModel(RuntimeEnvironment.getApplication() as Application)
+        rule.setContent { MacroTheme(m.accent, m.brightness) { App(m) } }
+        fun f(n: String) = Food(n, "1 order: 6 oz grilled salmon, 1 tablespoon butter", Macros(560.0, 3.0, 38.0, 48.0), source = "Restaurant menu", note = "Estimated by your own AI from what the menu says is in it. The restaurant doesn't publish nutrition.")
+        val site = "https://cafe.example/"; val hourAgo = System.currentTimeMillis() - 3 * 3_600_000
+        var asked = 0
+        m.askMenu = { _, _, _ -> if (++asked == 1) ServerReply(listOf(f("Grilled Salmon")), menu = MenuInfo("Square Cafe", site, hourAgo, true)) else ServerReply(listOf(f("Grilled Salmon"), f("Apple Walnut")), menu = MenuInfo("Square Cafe", site, System.currentTimeMillis())) }
+        rule.runOnIdle { m.go(Tab.EAT_OUT) }
+        rule.onNodeWithText("Look up a dish").performClick(); rule.onNodeWithText("Restaurant").performTextInput("Square Cafe")
+        rule.onNodeWithText("Look it up").performScrollTo().performClick()
+        waitFor("Your server is looking for changes now."); shot("26-menu-checking")
+        assertEquals(1, m.restaurant!!.results.size)
+        // New dishes show up without asking again.
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(9, java.util.concurrent.TimeUnit.SECONDS); rule.waitUntil(5000) { rule.waitForIdle(); m.restaurant!!.results.size == 2 }
+        waitFor("Menu saved from the restaurant's website"); assertEquals(2, asked)
+        // When the site shuts the server out, the phone can open it.
+        m.askMenu = { _, _, _ -> ServerReply(menu = MenuInfo("Giulietta's", site, 0, false, "cafe.example doesn't let servers read its pages (403)")) }
+        rule.onNodeWithText("Look it up").performScrollTo().performClick(); waitFor("Open its website and read it here"); shot("27-menu-refused")
+        rule.onNodeWithText("Open its website and read it here").performScrollTo().performClick(); rule.waitForIdle()
+        assertEquals("Giulietta's", m.site!!.name); rule.onNodeWithText("Read this menu").assertExists(); rule.onNodeWithText("Close").performClick(); assertNull(m.site)
+    }
+
     @Test fun fasting() {
         val app = RuntimeEnvironment.getApplication() as Application
         val zone = java.time.ZoneId.systemDefault(); val hour = 3_600_000L

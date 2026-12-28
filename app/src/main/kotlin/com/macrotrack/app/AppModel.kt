@@ -86,7 +86,11 @@ data class SearchState(val text: String, val past: List<Food>, val common: List<
 /** With [dish] set, these are menu items the user looked up. Otherwise they're suggestions that fit. */
 data class RestaurantState(val name: String, val results: List<Suggestion>, val fromWeb: Boolean = false, val dish: String? = null, val canJudge: Boolean = true,
     /** Main dishes that fit as a whole meal, and whether dishes here can be had as one. */
-    val combos: List<Suggestion> = emptyList(), val hasCombos: Boolean = false)
+    val combos: List<Suggestion> = emptyList(), val hasCombos: Boolean = false,
+    /** News about a menu that the server reads from the restaurant's website. */
+    val menu: MenuInfo? = null, val budget: Macros? = null)
+
+data class SiteToOpen(val name: String, val link: String)
 
 const val MAX_PHOTOS = 4
 private const val MAX_QUICK = 20
@@ -729,35 +733,76 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (budget.kcal < 100) { message = "There's less than 100 calories left for that meal today."; return }
         val safe = Macros(budget.kcal, budget.carbs.coerceAtLeast(0.0), budget.fat.coerceAtLeast(0.0), budget.protein.coerceAtLeast(0.0))
         run(if (web) "Searching the web. This can take a minute or two" else "Checking the menu") {
-            val online = viaServer { restaurant(name, safe, web) }
+            var info: MenuInfo? = null
+            val online = if (web) viaServer { restaurant(name, safe, true) } else menuFrom(name, safe, null) { info = it }
             if (web && online == null) return@run
             // The server may hold newer menus than the phone, but either can answer.
             val menu = online?.ifEmpty { null } ?: if (web) emptyList() else withContext(Dispatchers.Default) { LocalFoods.restaurant(name) }
             // What the server sends is only what fits, so sides come from the phone's own menu too.
             val all = withContext(Dispatchers.Default) { (menu + LocalFoods.menu(name)).distinctBy { it.name.squashed() } }
-            restaurant = RestaurantState(name.trim(), MenuRanker.rank(menu, safe), web, combos = if (web) emptyList() else Combos.thatFit(all, safe))
+            restaurant = RestaurantState(name.trim(), MenuRanker.rank(menu, safe), web, combos = if (web) emptyList() else Combos.thatFit(all, safe), menu = info, budget = safe)
+            keepUp(name, safe, null)
         }
     }
 
     /** Finds dishes on a menu whether or not they fit. A blank [dish] shows the whole menu. */
     fun findDishes(name: String, dish: String) = run("Checking the menu") {
-        val online = viaServer { dishes(name, dish) }
+        var info: MenuInfo? = null
+        val online = menuFrom(name, Macros(), dish) { info = it }
         val menu = online?.ifEmpty { null } ?: withContext(Dispatchers.Default) { LocalFoods.restaurant(name) }
-        show(name.trim(), withContext(Dispatchers.Default) { if (online.isNullOrEmpty()) LocalFoods.forgiving(menu, dish) else menu }, dish.trim())
+        show(name.trim(), withContext(Dispatchers.Default) { if (online.isNullOrEmpty()) LocalFoods.forgiving(menu, dish) else menu }, dish.trim(), info)
+        keepUp(name, Macros(), dish)
     }
 
-    private fun show(name: String, menu: List<Food>, dish: String) {
+    private fun show(name: String, menu: List<Food>, dish: String, info: MenuInfo? = null) {
         val left = remaining
         val combos = Combos.has(menu + LocalFoods.menu(name))
-        restaurant = RestaurantState(name, menu.map { MenuRanker.judge(it, left ?: Macros()) }, dish = dish, canJudge = left != null, hasCombos = combos)
+        restaurant = RestaurantState(name, menu.map { MenuRanker.judge(it, left ?: Macros()) }, dish = dish, canJudge = left != null, hasCombos = combos, menu = info)
     }
 
+    private var watch: Job? = null
+    /** Replaced in tests. */
+    internal var askMenu: ((String, Macros, String?) -> ServerReply)? = null
+    private suspend fun menuFrom(name: String, budget: Macros, dish: String?, news: (MenuInfo?) -> Unit): List<Food>? {
+        askMenu?.let { a -> return a(name, budget, dish).also { news(it.menu) }.foods }
+        return viaServer { menu(name, budget, dish).also { news(it.menu) }.foods }
+    }
+
+    /** While the server is reading a website, asks again now and then, so that new dishes show up by themselves. */
+    private fun keepUp(name: String, budget: Macros, dish: String?) {
+        watch?.cancel()
+        if (restaurant?.menu?.checking != true) return
+        watch = viewModelScope.launch {
+            repeat(120) {
+                delay(8_000)
+                val before = restaurant?.takeIf { it.menu?.checking == true } ?: return@launch
+                val reply = try { askMenu?.invoke(name, budget, dish) ?: withContext(Dispatchers.IO) { server.menu(name, budget, dish) } } catch (e: LookupException) { return@launch } catch (e: ServerDownException) { return@launch }
+                // They may be looking at another place by now.
+                if (restaurant !== before) return@launch
+                val left = remaining ?: Macros()
+                val results = if (reply.foods.isEmpty()) before.results else if (before.dish == null) MenuRanker.rank(reply.foods, before.budget ?: left) else reply.foods.map { MenuRanker.judge(it, left) }
+                restaurant = before.copy(results = results, menu = reply.menu)
+            }
+        }
+    }
+
+    /** A website that only opens for people, shown in the app so its menu can be read from there. */
+    var site by mutableStateOf<SiteToOpen?>(null)
+    /** [html] is the page as this phone shows it. */
+    fun readSite(html: String) { val s = site ?: return; site = null; addWebsite(s.name, s.link, html) }
+
     /** The server finds the menu and nutrition on a restaurant's website, and checks it for changes from then on. */
-    fun addWebsite(name: String, link: String) = run("Reading the website. This can take a few minutes") {
+    fun addWebsite(name: String, link: String, page: String? = null) = run("Reading the website") {
         try {
-            val reply = withContext(Dispatchers.IO) { server.addWebsite(name.trim(), link.trim()) }
-            show(reply.name ?: name.trim(), reply.foods, "")
-            message = "Saved ${reply.foods.size} dishes from ${restaurant!!.name}. Your server checks its website for changes every day."
+            val reply = withContext(Dispatchers.IO) { server.addWebsite(name.trim(), link.trim(), page) }
+            val saved = reply.name ?: name.trim()
+            show(saved, reply.foods, "", reply.menu)
+            keepUp(saved, Macros(), "")
+            message = if (reply.menu?.checking == true) "Found the menu of $saved. Your server is reading it, and the dishes show up here as it goes."
+                else "Saved ${reply.foods.size} dishes from $saved." + if (page == null) " Your server checks its website for changes." else ""
+        } catch (e: LookupException) {
+            if (page != null || "doesn't let servers" !in e.message.orEmpty()) throw e
+            site = SiteToOpen(name.trim(), link.trim().let { if ("://" in it) it else "https://$it" })
         } catch (e: ServerDownException) { message = "Your server didn't answer in time. It may still be reading, so look the restaurant up in a few minutes." }
     }
 

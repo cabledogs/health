@@ -143,6 +143,24 @@ object MealPlan {
         return listOf(i.food, less).distinct().filter { it.isNotBlank() }.firstNotNullOfOrNull { LocalFoods.sure(i.copy(food = it)) }
     }
 
+    /** A food as restaurants serve it. How it's cooked matters here, so "fried shrimp" isn't boiled shrimp with oil on the side. */
+    internal fun onPlate(i: SpokenItem): Food? {
+        served.firstOrNull { it.first.containsMatchIn(i.food) }?.let { (_, usda) -> LocalFoods.exact(usda, i)?.let { return it } }
+        val words = i.food.split(Regex(" (?:dusted|topped|tossed|stuffed|served|with|in) ")).first().split(' ')
+        if (cooked.containsMatchIn(i.food)) LocalFoods.sure(i)?.let { return it }
+        // "Blackened local grouper" is grouper.
+        return words.indices.take(4).filter { it == 0 || words.last() !in PARTIAL }.firstNotNullOfOrNull { n -> i.copy(food = words.drop(n).joinToString(" ")).let { numbers(it) ?: LocalFoods.sure(it) } }
+    }
+    /** These mean something else without the words before them: artichoke hearts aren't beef heart. */
+    private val PARTIAL = setOf("heart", "hearts", "spread", "cream", "cake", "cakes", "leaves", "tips", "relish", "seeds", "rings", "balls", "roll", "rolls", "sticks")
+    private val served = listOf("""\b(?:romaine(?: hearts?)?|lettuce|mixed greens|spring mix|iceberg(?: wedge)?|arugula)$""" to "Lettuce, raw", """\b(?:franks?|hot dogs?|frankfurters?)$""" to "Hot dog, beef", """\b(?:spare|baby back|back|pork|smoked|bbq|barbecue)? ?ribs?$|\brib tips$""" to "Pork, ribs", """\bbrisket$""" to "Beef, brisket",
+        """^(?!.*fried).*\b(?:grouper|mahi|snapper|flounder|halibut|haddock|sea bass|branzino|whitefish|cod)$""" to "Fish, cod, grilled", """fried.*\b(?:grouper|mahi|snapper|flounder|haddock|fish|cod)$|(?:grouper|fish) (?:nuggets|bites|fingers)$""" to "Fish, cod, fried",
+        """\b(?:ahi|tuna|tuna steak)$""" to "Fish, tuna, NFS", """\b(?:crab claws?|crab legs?|crab meat|crab|crabmeat)$""" to "Crab", """\blobster(?: tail| meat)?$""" to "Lobster", """\b(?:filet mignon|filet|filet tips?|beef tenderloin)$""" to "Beef, steak, tenderloin", """\bribeye(?: steak)?$""" to "Beef, steak, ribeye, NS as to fat eaten",
+        """\b(?:ny|new york)?.*strip(?: steak)?$""" to "Beef, steak, strip, NS as to fat eaten", """^(?!.*fried).*\bsteak$""" to "Beef, steak, NFS", """^(?!.*(?:fried|breaded)).*\bpork chops?$""" to "Pork, chop, NS as to fat eaten", """\b(?:marinara|tomato|pomodoro|arrabbiata)(?: sauce)?$|^red sauce$""" to "Spaghetti sauce",
+        """\b(?:bolognese|meat sauce|ragu)(?: sauce)?$""" to "Spaghetti sauce with meat", """\b(?:alfredo|cream|vodka|bechamel) sauce$|^alfredo$""" to "Alfredo sauce", """\bpesto(?: sauce)?$""" to "Pesto sauce", """\bgnocchi$""" to "Gnocchi, potato", """\bravioli$""" to "Ravioli, cheese-filled, no sauce",
+        """\bitalian sausage$""" to "Italian sausage", """\bhot dog buns?$""" to "Roll, white, hot dog bun", """\b(?:buns?|rolls?|toasted bun)$""" to "Roll, white, hamburger bun").map { Regex(it.first) to it.second }
+    private val cooked = Regex("""\b(?:fried|breaded|battered|crispy|french|fries|buffalo|sauce|gravy|soup|chowder|salad|dressing|mashed|baked|dip|chips|tots|pie|cake|bread|wings?|nuggets|tenders|fingers|sandwich|burger|slaw)\b""")
+
     /** Grams in a medium one. */
     private val each = mapOf("Peppers" to 120.0, "Potato" to 170.0, "Tomatoes" to 125.0, "Onions" to 110.0, "Sweet potato" to 150.0)
 

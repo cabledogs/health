@@ -1,22 +1,41 @@
 package com.macrotrack.core
 
 import kotlinx.serialization.json.*
+import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /** An AI on the same machine or network, run by llama.cpp or anything else that speaks the OpenAI chat format. */
 class LocalAi(http: OkHttpClient, base: String, private val seconds: Long = 30) {
     private val http = http.newBuilder().connectTimeout(2, TimeUnit.SECONDS).readTimeout(5, TimeUnit.MINUTES).build()
     private val url = base.trimEnd('/').removeSuffix("/v1") + "/v1/chat/completions"
 
-    /** The answer as JSON in the shape of [schema]. */
-    fun ask(prompt: String, photos: List<Attachment>, schema: JsonObject, seconds: Long = this.seconds): JsonObject {
+    /** How many people are waiting for an answer, and the menu reading that has to make way for them. */
+    private val waiting = AtomicInteger()
+    @Volatile private var menu: Call? = null
+
+    /** The answer as JSON in the shape of [schema]. The AI does one thing at a time, so work nobody is [waiting] for stops when someone asks something, and starts over afterwards. */
+    fun ask(prompt: String, photos: List<Attachment>, schema: JsonObject, seconds: Long = this.seconds, maxTokens: Int = 1500, waiting: Boolean = true): JsonObject {
+        if (waiting) {
+            this.waiting.incrementAndGet(); menu?.cancel()
+            try { return send(prompt, photos, schema, seconds, maxTokens) } finally { this.waiting.decrementAndGet() }
+        }
+        while (true) {
+            while (this.waiting.get() > 0) Thread.sleep(300)
+            try { return send(prompt, photos, schema, seconds, maxTokens, background = true) } catch (e: MadeWay) { Thread.sleep(300) }
+        }
+    }
+
+    private class MadeWay : Exception()
+
+    private fun send(prompt: String, photos: List<Attachment>, schema: JsonObject, seconds: Long, maxTokens: Int, background: Boolean = false): JsonObject {
         val body = buildJsonObject {
-            put("temperature", 0); put("max_tokens", 1500)
+            put("temperature", 0); put("max_tokens", maxTokens)
             putJsonArray("messages") { addJsonObject {
                 put("role", "user")
                 putJsonArray("content") {
@@ -29,7 +48,7 @@ class LocalAi(http: OkHttpClient, base: String, private val seconds: Long = 30) 
         val request = Request.Builder().url(url).post(body.toString().toRequestBody("application/json".toMediaType())).build()
         val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds)
         while (true) try {
-            http.newBuilder().callTimeout(maxOf(1, until - System.nanoTime()), TimeUnit.NANOSECONDS).build().newCall(request).execute().use { r ->
+            http.newBuilder().callTimeout(maxOf(1, until - System.nanoTime()), TimeUnit.NANOSECONDS).build().newCall(request).also { c -> if (background) { menu = c; if (waiting.get() > 0) throw MadeWay() } }.execute().use { r ->
                 val text = r.body?.string().orEmpty()
                 // It has just started, so waiting beats giving up.
                 if (r.code == 503 && "Loading model" in text && System.nanoTime() < until) { Thread.sleep(1000); return@use }
@@ -39,7 +58,10 @@ class LocalAi(http: OkHttpClient, base: String, private val seconds: Long = 30) 
                     Json.parseToJsonElement(choice["message"].obj()!!["content"].str()!!).jsonObject
                 }.getOrElse { throw LookupException("Your own AI's answer couldn't be read.") }
             }
-        } catch (e: IOException) { throw LookupException(if (e is java.io.InterruptedIOException) "Your own AI took too long to answer." else "Your own AI didn't answer at $url.", e) }
+        } catch (e: IOException) {
+            if (background && menu?.isCanceled() == true && e !is java.io.InterruptedIOException || background && waiting.get() > 0) throw MadeWay()
+            throw LookupException(if (e is java.io.InterruptedIOException) "Your own AI took too long to answer." else "Your own AI didn't answer at $url.", e)
+        }
     }
 
     companion object {

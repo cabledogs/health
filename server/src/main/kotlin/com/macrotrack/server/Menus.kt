@@ -8,6 +8,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.net.InetAddress
@@ -22,16 +24,22 @@ import java.security.MessageDigest
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
+import javax.imageio.ImageIO
 import javax.net.SocketFactory
+import kotlin.concurrent.withLock
 import kotlin.math.abs
 import kotlin.math.ceil
 
 /** A dish, and the day it first showed up if that was after the menu was first read. */
 @Serializable data class Dish(val name: String, val serving: String, val kcal: Double, val carbs: Double, val fat: Double, val protein: Double, val origin: String, val since: String? = null)
 /** What is known about one place. [seen] identifies the page last read, so an unchanged menu isn't read again. */
-@Serializable data class Place(val source: String, val seen: String = "", val checked: String = "", val problem: String? = null, val dishes: List<Dish> = emptyList())
+@Serializable data class Place(val source: String, val seen: String = "", val checked: String = "", val problem: String? = null, val dishes: List<Dish> = emptyList(), val at: Long = 0)
 @Serializable data class Chain(val name: String, val slug: String, val items: Int = 0)
 @Serializable data class MenuState(val day: String = "", val places: Map<String, Place> = emptyMap(), val chains: List<Chain> = emptyList())
 
@@ -49,11 +57,18 @@ class Menus(
     private val today: () -> LocalDate = LocalDate::now,
     private val pause: Long = 15_000,
     private val homeNetwork: Boolean = false,
+    /** The AI at home, which goes before Gemini. */
+    private val reader: MenuReader? = null,
+    /** How long someone adding a website waits for its first dishes, in seconds. */
+    private val wait: Long = 25,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val http = http.newBuilder().callTimeout(90, TimeUnit.SECONDS).apply { if (!homeNetwork) proxy(Proxy.NO_PROXY).socketFactory(OutsideOnly) }.build()
     private val quick = this.http.newBuilder().callTimeout(10, TimeUnit.SECONDS).build()
     private val photos = File(folder, "menus").apply { mkdirs() }
     private val stateFile = File(folder, "menu-state.json")
+    /** The menus as last read, so that only what changed has to be read again. */
+    private val pagesFolder = File(folder, "menu-pages").apply { mkdirs() }
     private val linksFile = File(folder, "menu-links.json")
     private val listFile = File(folder, "menu-chains.tsv")
     private val nowFile = File(folder, "menu-check-now")
@@ -107,7 +122,7 @@ class Menus(
 
     private fun food(d: Dish) = Food(d.name, d.serving, Macros(d.kcal, d.carbs, d.fat, d.protein), source = "Restaurant menu", note = listOfNotNull(
         d.since?.takeIf { ChronoUnit.DAYS.between(LocalDate.parse(it), today()) < NEW_DAYS }?.let { "New on the menu." },
-        when (d.origin) { "Published" -> "From the restaurant's own numbers"; "Calories published" -> "Calories are the restaurant's. The rest is Gemini's estimate."; else -> "Gemini's estimate from the menu. The restaurant doesn't publish nutrition." }).joinToString(" "))
+        when (d.origin) { "Published" -> "From the restaurant's own numbers"; "Calories published" -> "Calories are the restaurant's. The rest is an estimate."; HOME -> "Estimated by your own AI from what the menu says is in it. The restaurant doesn't publish nutrition."; else -> "Gemini's estimate from the menu. The restaurant doesn't publish nutrition." }).joinToString(" "))
 
     /** HealthyFastFood allows lookups like this but not copying its menus, so answers are kept only for the day. */
     private fun live(chain: Chain, budget: Macros, find: String?): List<Food> {
@@ -135,6 +150,25 @@ class Menus(
             found
         } catch (e: Exception) { println("Live menu for ${chain.name} failed, using saved menus: ${e.message}"); emptyList() }
     }
+
+    /**
+     * News about the menu someone just looked up, or null when [found] isn't from a website the server follows. They get the saved menu right away,
+     * and if it hasn't been checked in the last hour, the server looks at the website again meanwhile.
+     */
+    fun lookedUp(name: String, found: List<Food>): MenuInfo? {
+        val sources = sources()
+        val place = LocalFoods.find(name, sources.keys) ?: LocalFoods.find(name, sources.keys, typos = true) ?: return null
+        if (found.isNotEmpty() && found.none { it.source == MenuReader.SOURCE }) return null
+        val source = sources.getValue(place); val p = state.places[place]
+        if (source != PHOTOS && clock() - (p?.at ?: 0) > FRESH) soon(place, source)
+        return MenuInfo(place, source, state.places[place]?.at ?: 0, place in busy, p?.problem)
+    }
+
+    private val worker = Executors.newSingleThreadExecutor { Thread(it, "menu reader").apply { isDaemon = true } }
+    /** Places being checked or waiting for it. */
+    private val busy = ConcurrentHashMap.newKeySet<String>()
+
+    private fun soon(name: String, source: String) { if (busy.add(name)) worker.execute { try { checkPlace(name, source) } finally { busy -= name } } }
 
     // ---- The daily check ----
 
@@ -168,22 +202,17 @@ class Menus(
         println("Menus checked: ${state.chains.size} chains live, ${(LocalFoods.chains + newer).size} saved, ${state.places.count { it.value.dishes.isNotEmpty() }} of ${sources.size} local places.")
     }
 
-    private fun checkPlaces(sources: Map<String, String>) {
-        var read = false
-        for ((name, source) in sources) {
-            val old = state.places[name]?.takeIf { it.source == source } ?: Place(source)
-            val new = try {
-                val page = open(name, source)
-                if (page.id == old.seen) old.copy(checked = today().toString(), problem = null)
-                else {
-                    // The free Gemini plan allows only a few requests a minute.
-                    if (read) Thread.sleep(pause)
-                    read = true
-                    update(name, old, page)
-                }
-            } catch (e: Exception) { println("$name: ${e.message}"); old.copy(problem = e.message ?: "$e") }
-            change { copy(places = places + (name to new)) }
-        }
+    private fun checkPlaces(sources: Map<String, String>) { for ((name, source) in sources) checkPlace(name, source) }
+
+    private var askedGemini = false
+
+    private fun checkPlace(name: String, source: String) = reading.withLock {
+        val old = state.places[name]?.takeIf { it.source == source } ?: Place(source)
+        val new = try {
+            val page = open(name, source)
+            if (page.id == old.seen) old.copy(checked = today().toString(), problem = null) else update(name, old, page)
+        } catch (e: Exception) { println("$name: ${e.message}"); (state.places[name]?.takeIf { it.source == source } ?: old).copy(problem = e.message ?: "$e", seen = old.seen) }
+        change { copy(places = places + (name to new.copy(at = clock()))) }
     }
 
     private fun attempt(what: String, work: () -> Unit) = try { work() } catch (e: Exception) { println("Couldn't update the $what: ${e.message}") }
@@ -228,23 +257,89 @@ class Menus(
 
     private fun report(name: String, new: List<String>) { if (new.isNotEmpty()) println("New at $name: ${new.take(10).joinToString(", ")}" + if (new.size > 10) " and ${new.size - 10} more" else "") }
 
-    private fun update(name: String, old: Place, page: Page): Place {
-        val g = gemini ?: throw IOException("reading a menu needs Gemini")
+    private fun update(name: String, old: Place, page: Page, more: Boolean = false): Place {
+        val new = reader?.let { r ->
+            try { atHome(r, name, old, page, more) } catch (e: LookupException) {
+                if (gemini == null) throw IOException(e.message)
+                println("$name: ${e.message} Gemini is asked instead"); null
+            }
+        } ?: byGemini(name, old, page, more).let { new -> if (more) new.copy(dishes = (new.dishes + old.dishes).distinctBy { it.name.lowercase() }) else new }
+        if (!more) page.home?.let { replace(savedPage(name), it) } ?: savedPage(name).delete()
+        val had = old.dishes.map { it.name.lowercase() }.toSet()
+        if (had.isEmpty()) println("$name: read ${new.dishes.size} dishes") else report(name, new.dishes.filter { it.name.lowercase() !in had }.map { it.name })
+        return new
+    }
+
+    private fun savedPage(name: String) = File(pagesFolder, digest(name.lowercase().toByteArray()).take(20) + ".txt")
+
+    private fun dish(f: Food, old: Place) = f.perServing.let { m ->
+        val origin = f.note?.takeIf { it in listOf("Published", "Calories published", HOME) } ?: "Estimate"
+        Dish(f.name, f.serving, m.kcal, m.carbs, m.fat, m.protein, origin, if (old.dishes.isEmpty()) null else today().toString())
+    }
+    /** Estimates vary from one reading to the next, so a dish keeps its first one. */
+    private fun Dish.after(was: Dish?) = when { was == null -> this; origin == "Estimate" || origin == HOME -> was; else -> copy(since = was.since) }
+
+    private fun byGemini(name: String, old: Place, page: Page, more: Boolean): Place {
+        val g = gemini ?: throw IOException("reading a menu needs your own AI or Gemini")
+        // The free Gemini plan allows only a few requests a minute.
+        if (askedGemini) Thread.sleep(pause)
+        askedGemini = true
         val had = old.dishes.associateBy { it.name.lowercase() }
-        val found = g.menu(name, page.text, page.files).filter { it.name.isNotBlank() && it.perServing.kcal > 0 }.distinctBy { it.name.lowercase() }.map { f ->
-            val m = f.perServing
-            val dish = Dish(f.name, f.serving, m.kcal, m.carbs, m.fat, m.protein, f.note?.takeIf { it in listOf("Published", "Calories published") } ?: "Estimate", if (had.isEmpty()) null else today().toString())
-            // Estimates vary from one reading to the next, so a dish keeps its first one.
-            had[f.name.lowercase()]?.let { if (dish.origin == "Estimate") it else dish.copy(since = it.since) } ?: dish
-        }
-        if (found.size < 3 || found.size < old.dishes.size / 2) throw IOException("only ${found.size} dishes could be read, so the last menu was kept")
-        if (had.isEmpty()) println("$name: read ${found.size} dishes") else report(name, found.filter { it.name.lowercase() !in had }.map { it.name })
+        val found = g.menu(name, page.text, page.files).filter { it.name.isNotBlank() && it.perServing.kcal > 0 }.distinctBy { it.name.lowercase() }.map { dish(it, old).after(had[it.name.lowercase()]) }
+        if (found.size < 3 || !more && found.size < old.dishes.size / 2) throw IOException("only ${found.size} dishes could be read, so the last menu was kept")
         return Place(old.source, page.id, today().toString(), null, found)
+    }
+
+    /** Piece by piece, because a small AI can't take in a whole menu. What it has so far can be looked up meanwhile. */
+    private fun atHome(r: MenuReader, name: String, old: Place, page: Page, more: Boolean): Place {
+        val before = savedPage(name).takeIf { it.exists() && old.dishes.isNotEmpty() && !more }?.readText()
+        val text = page.home.orEmpty(); val said = MenuReader.key(text)
+        val pieces = MenuReader.parts(text, before)
+        val pictures = page.pictures.flatMap { tiles(it) ?: throw LookupException("Your own AI can't open that kind of picture.") }
+        if (pieces.isEmpty() && pictures.isEmpty() && before == null) throw LookupException("Your own AI found no menu text.")
+        // What's no longer on the menu goes, except that a photo can't be searched for it.
+        val had = old.dishes.associateBy { it.name.lowercase() }
+        val dishes = LinkedHashMap<String, Dish>()
+        if (more) dishes += had else if (page.pictures.isEmpty()) had.filterTo(dishes) { MenuReader.key(it.value.name) in said }
+        val kept = dishes.size
+        fun soFar(p: Place) = p.copy(source = old.source, dishes = dishes.values.toList())
+        val unknown = ArrayList<String>(); var failed = 0
+        val work = pieces.map { p -> { r.read(p) } } + pictures.map { p -> { r.read(p) } }
+        val started = System.nanoTime()
+        for ((i, read) in work.withIndex()) {
+            val got = try { read() } catch (e: LookupException) { if (++failed > 1 + work.size / 4) throw e; println("$name: part ${i + 1} skipped: ${e.message}"); continue }
+            for (f in got.foods) f.name.lowercase().let { k -> dish(f, old).after(had[k]).let { d -> val now = dishes[k]; if (now == null || rank(d) > rank(now)) dishes[k] = d } }
+            unknown += got.unknown
+            // Kept from the old menu until the new one is complete.
+            if (old.dishes.isEmpty()) change { copy(places = places + (name to soFar(Place(old.source)))) }
+        }
+        unknown.removeAll { it.substringBefore(": ").lowercase() in dishes }
+        if (unknown.isNotEmpty() && gemini != null) try {
+            println("$name: Gemini is asked about ${unknown.size} dishes your own AI has no numbers for")
+            gemini.menu(name, unknown.joinToString("\n"), emptyList()).filter { it.name.isNotBlank() && it.perServing.kcal > 0 }.forEach { f -> dishes.putIfAbsent(f.name.lowercase(), dish(f, old).after(had[f.name.lowercase()])) }
+        } catch (e: LookupException) { println("$name: ${e.message}") }
+        if (dishes.size < 3 || dishes.size < old.dishes.size / 2) throw LookupException("Your own AI could read only ${dishes.size} dishes.")
+        println("$name: your own AI read ${work.size} parts in ${(System.nanoTime() - started) / 1_000_000_000} seconds: $kept dishes kept, ${dishes.size - kept} new")
+        return Place(old.source, page.id, today().toString(), null, dishes.values.toList())
+    }
+
+    private fun rank(d: Dish) = when (d.origin) { "Published" -> 2; "Calories published" -> 1; else -> 0 }
+
+    /** Pieces of a picture in which small print stays readable, or null when Java can't open it. */
+    private fun tiles(a: Attachment): List<Attachment>? {
+        val image = runCatching { ImageIO.read(Base64.getDecoder().decode(a.base64).inputStream()) }.getOrNull() ?: return null
+        fun cuts(length: Int): List<IntRange> { val n = ceil(length / 1200.0).toInt().coerceIn(1, 4); val step = length / n; return (0 until n).map { maxOf(0, it * step - 60) until minOf(length, (it + 1) * step + 60) } }
+        return cuts(image.height).flatMap { y -> cuts(image.width).map { x ->
+            val w = x.last - x.first + 1; val h = y.last - y.first + 1
+            val piece = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB).apply { createGraphics().run { drawImage(image, -x.first, -y.first, java.awt.Color.WHITE, null); dispose() } }
+            Attachment("image/jpeg", Base64.getEncoder().encodeToString(ByteArrayOutputStream().also { ImageIO.write(piece, "jpg", it) }.toByteArray()))
+        } }
     }
 
     // ---- Reading menus ----
 
-    private class Page(val id: String, val text: String?, val files: List<Attachment>)
+    /** [text] and [files] are for Gemini. [home] and [pictures] are the same menu for the AI at home, which can't open PDFs. */
+    private class Page(val id: String, val text: String?, val files: List<Attachment>, val home: String?, val pictures: List<Attachment>)
     private class Download(val type: String, val bytes: ByteArray, val url: HttpUrl)
 
     private class Link(val url: HttpUrl, val label: String, val depth: Int) {
@@ -254,7 +349,7 @@ class Menus(
     }
 
     /** Reads a menu page, or starts at any page of a restaurant's site and follows its links to nutrition and menus. */
-    private fun open(name: String, source: String): Page {
+    private fun open(name: String, source: String, given: String? = null): Page {
         if (source == PHOTOS) return files(File(photos, name).listFiles().orEmpty().sortedBy { it.name }.mapNotNull { f -> kind(f.name)?.let { it to f.readBytes() } })
         val texts = ArrayList<String>(); val ids = ArrayList<String>(); val files = ArrayList<Pair<String, ByteArray>>(); val pictures = ArrayList<HttpUrl>()
         val todo = ArrayList<Link>(); val seen = HashSet<String>()
@@ -263,9 +358,11 @@ class Menus(
             seen += Link(d.url, "", 0).page
             kind(d.type)?.let { if (files.sumOf { f -> f.second.size } + d.bytes.size <= MAX_BYTES) files += it to d.bytes; return }
             val html = d.bytes.decodeToString()
-            val data = Regex("""<script[^>]*ld\+json[^>]*>(.*?)</script>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).findAll(html).map { it.groupValues[1] }.filter { "MenuItem" in it }.joinToString("\n")
-            val text = (RecipeReader.text(html) + "\n" + data).trim().take(MAX_TEXT)
-            val found = isMenu(text) && texts.sumOf { it.length } < MAX_TEXT * 3
+            val seenText = RecipeReader.text(html); val listed = MenuReader.structured(html)
+            // The list for search engines is the cleanest, unless only the page itself has the calories.
+            fun calories(t: String) = Regex("""\d\s*(k?cal\b|calories)""", RegexOption.IGNORE_CASE).findAll(t).count()
+            val text = (if (listed.isEmpty() || calories(seenText) > 7 && calories(listed.joinToString("\n")) == 0) seenText else listed.joinToString("\n")).take(MAX_TEXT)
+            val found = (listed.isNotEmpty() || isMenu(text)) && texts.sumOf { it.length } < MAX_TEXT * 3
             if (found) {
                 texts += text
                 // Without its numbers, so that a price or date change alone doesn't mean reading it again.
@@ -278,13 +375,14 @@ class Menus(
                     same || OTHER_SITES.none { site(l.url.host) == it } && (l.nutrition || l.url.encodedPath.endsWith(".pdf", true))
                 }.toList()
             val menus = links.filter { it.menu }
-            todo += links.filter { it.nutrition } + if (found) emptyList() else menus
+            todo += links.filter { it.nutrition } + if (found) menus.filter { MEALS.containsMatchIn(it.label) || MEALS.containsMatchIn(it.url.encodedPath) } else menus
             // Some places only post pictures of their menu.
             if (!found && (depth > 0 || menus.all { it.page in seen })) for (attribute in listOf("data-src", "src"))
                 Regex("""<img\b[^>]*?\s$attribute\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE).findAll(html).mapNotNullTo(pictures) { d.url.resolve(it.groupValues[1].replace("&amp;", "&"))?.let(::secure) }
         }
 
-        read(get(source.toHttpUrl()), false, 0)
+        read(given?.let { Download("text/html", it.toByteArray(), source.toHttpUrl()) } ?: get(source.toHttpUrl()), false, 0)
+        if (given != null) todo.clear()
         val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
         var opened = 0
         while (opened < MAX_PAGES && System.nanoTime() < end) {
@@ -297,7 +395,8 @@ class Menus(
             .mapNotNull { u -> runCatching { get(u) }.getOrNull()?.let { d -> kind(d.type)?.let { it to d.bytes } } }.filter { it.second.size > 40_000 }.take(20).let { files += it }
         if (texts.isEmpty()) return files(files)
         val attached = if (files.isEmpty()) null else files(files)
-        return Page(digest((ids + listOfNotNull(attached?.id)).sorted().joinToString().toByteArray()), texts.joinToString("\n\n"), attached?.files.orEmpty())
+        return Page(digest((ids + listOfNotNull(attached?.id)).sorted().joinToString().toByteArray()), texts.joinToString("\n\n"), attached?.files.orEmpty(),
+            (texts + listOfNotNull(attached?.home)).joinToString("\n"), attached?.pictures.orEmpty())
     }
 
     private fun site(host: String) = host.split('.').takeLast(2).joinToString(".")
@@ -306,12 +405,21 @@ class Menus(
     /** Prices, calories, or a nutrition table. Pages left over from a website template don't count. */
     private fun isMenu(text: String) = !text.contains("lorem ipsum", true) && (Regex("""\$ ?\d|\b\d+\.\d\d\b""").findAll(text).count() >= 10 ||
         Regex("""\d\s*(k?cal\b|calories)""", RegexOption.IGNORE_CASE).findAll(text).count() >= 8 ||
+        // Some print a bare "13" or "Pickle chips 10".
+        Regex("appetizers|starters|entr[eé]es|sandwiches|salads|sides|desserts", RegexOption.IGNORE_CASE).containsMatchIn(text) && text.lines().count { Regex("""^(?:.*[a-zA-Z)] )?\d{1,2}(?:\.\d{1,2})?$""").matches(it.trim()) } >= 10 ||
         text.contains("calories", true) && Regex("protein|carb", RegexOption.IGNORE_CASE).containsMatchIn(text) && Regex("\\d+").findAll(text).count() >= 60)
 
     private fun files(found: List<Pair<String, ByteArray>>): Page {
         if (found.isEmpty()) throw IOException("no menu was found there. Try the address of its menu or nutrition page")
         if (found.sumOf { it.second.size } > MAX_BYTES) throw IOException("the menu files are over 14 MB together, so use smaller photos")
-        return Page(digest(found.map { digest(it.second) }.sorted().joinToString().toByteArray()), null, found.map { Attachment(it.first, Base64.getEncoder().encodeToString(it.second)) })
+        fun attach(type: String, bytes: ByteArray) = Attachment(type, Base64.getEncoder().encodeToString(bytes))
+        val texts = ArrayList<String>(); val pictures = ArrayList<Attachment>()
+        for ((type, bytes) in found) if (type != "application/pdf") pictures += attach(type, bytes) else if (reader != null) {
+            // Printed menus are often just pictures inside a PDF.
+            val text = Pdf.text(bytes)
+            if (text.count { it.isLetter() } > 200) texts += text else pictures += Pdf.pictures(bytes).map { attach("image/jpeg", it) }
+        }
+        return Page(digest(found.map { digest(it.second) }.sorted().joinToString().toByteArray()), null, found.map { attach(it.first, it.second) }, texts.joinToString("\n").ifEmpty { null }, pictures)
     }
 
     private fun kind(name: String) = name.lowercase().substringBefore(';').let { n -> when {
@@ -347,28 +455,46 @@ class Menus(
 
     private val reading = ReentrantLock()
 
-    /** Reads a restaurant's website for someone using the app, and follows it from then on. Nothing is saved when that fails. */
-    fun follow(typed: String, link: String): Pair<String, List<Food>> {
+    /**
+     * Reads a restaurant's website for someone using the app, and follows it from then on. Nothing is saved when that fails.
+     * [given] is the page as their phone shows it, for sites that don't let servers in. Those can have several, so each adds to the menu.
+     */
+    fun follow(typed: String, link: String, given: String? = null): Pair<String, List<Food>> {
         val address = link.trim().let { if ("://" in it) it else "https://$it" }
         val url = address.toHttpUrlOrNull()?.takeIf { (homeNetwork || it.host.any { c -> c == '.' || c == ':' }) && it.toString().length < 500 }?.let(::secure) ?: throw LookupException("That website address doesn't look right.")
-        if (!reading.tryLock()) throw LookupException("Your server is still reading another restaurant's website. Try again in a minute.")
+        val source = url.toString()
         try {
-            val source = url.toString()
-            val name = typed.filterNot { it.isISOControl() }.trim().take(60).ifEmpty { siteName(url) }
+            val name = typed.filterNot { it.isISOControl() }.trim().take(60).ifEmpty { siteName(url, given) }
             val key = state.places.keys.firstOrNull { it.equals(name, true) } ?: name
-            val old = state.places[key]?.takeIf { it.source == source } ?: Place(source)
-            val page = open(key, source)
-            val new = if (page.id == old.seen && old.dishes.isNotEmpty()) old.copy(checked = today().toString(), problem = null) else update(key, old, page)
-            replace(linksFile, json.encodeToString(links().filterKeys { !it.equals(key, true) } + (key to source)))
-            change { copy(places = places + (key to new)) }
-            return key to new.dishes.map(::food)
-        } catch (e: IOException) { println("${url.host}: ${e.message}"); throw LookupException("Couldn't read that website: ${e.message}.") }
-        finally { reading.unlock() }
+            val page = open(key, source, given)
+            val was = state.places[key]
+            fun link() = replace(linksFile, json.encodeToString(links().filterKeys { !it.equals(key, true) } + (key to source)))
+            // Whoever sees it finished second, this or the wait below, says what becomes of it.
+            val left = AtomicBoolean()
+            busy += key
+            val job = worker.submit<Unit> {
+                try {
+                    reading.withLock {
+                        val old = state.places[key]?.let { if (it.source == source) it else if (given != null) it.copy(source = source) else null } ?: Place(source)
+                        val new = try { if (page.id == old.seen && old.dishes.isNotEmpty()) old.copy(checked = today().toString(), problem = null) else update(key, old, page, given != null) }
+                            catch (e: Exception) {
+                                if (left.getAndSet(true)) { println("$key: ${e.message}"); (state.places[key] ?: old).copy(problem = e.message ?: "$e", seen = old.seen) }
+                                else { change { copy(places = if (was == null) places - key else places + (key to was)) }; throw e }
+                            }
+                        link(); change { copy(places = places + (key to new.copy(at = clock()))) }
+                    }
+                } finally { busy -= key }
+            }
+            try { job.get(wait, TimeUnit.SECONDS) }
+            catch (e: TimeoutException) { if (left.getAndSet(true)) job.get() else { link(); println("$key: still reading its menu") } }
+            return key to state.places[key]?.takeIf { it.source == source }?.dishes.orEmpty().map(::food)
+        } catch (e: java.util.concurrent.ExecutionException) { val c = e.cause!!; println("${url.host}: ${c.message}"); if (c is LookupException) throw c; throw LookupException("Couldn't read that website: ${c.message}.") }
+        catch (e: IOException) { println("${url.host}: ${e.message}"); throw LookupException("Couldn't read that website: ${e.message}.") }
     }
 
     /** "Pinchers" from the page's own label or its title. */
-    private fun siteName(url: HttpUrl): String {
-        val html = get(url).takeIf { kind(it.type) == null }?.bytes?.decodeToString().orEmpty()
+    private fun siteName(url: HttpUrl, given: String?): String {
+        val html = given ?: get(url).takeIf { kind(it.type) == null }?.bytes?.decodeToString().orEmpty()
         val label = Regex("""<meta[^>]*og:site_name[^>]*>""", RegexOption.IGNORE_CASE).find(html)?.let { Regex("""content\s*=\s*("([^"]*)"|'([^']*)')""").find(it.value)?.groupValues?.let { g -> g[2] + g[3] } }
         val titles = Regex("""<title[^>]*>([^<]*)""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1).orEmpty().split(Regex(" ([|–—-]|&[mn]dash;|&#821[12];) ")).filter { it.isNotBlank() }
         // "Gold Star | Cincinnati Chili" on goldstarchili.com is Gold Star.
@@ -397,6 +523,8 @@ class Menus(
 
     companion object {
         const val PHOTOS = "photos"
+        private const val HOME = "Home estimate"
+        private const val FRESH = 3_600_000L
         const val LIVE_SOURCE = "HealthyFastFood"
         private const val NEW_DAYS = 30
         private const val AGENT = "MacroTrack-homeserver/1.7"
@@ -405,6 +533,7 @@ class Menus(
         private const val MAX_PAGES = 8
         private val NUTRITION = Regex("nutrition|calorie", RegexOption.IGNORE_CASE)
         private val MENU = Regex("menu|\\b(food|dinner|lunch|breakfast|brunch|entrees)\\b", RegexOption.IGNORE_CASE)
+        private val MEALS = Regex("breakfast|brunch|lunch|dinner|dessert|appetizer|kids|food", RegexOption.IGNORE_CASE)
         private val NOT_MENU = Regex("drink|wine|beer|cocktail|beverage|catering|gift|career|gluten|\\bgf\\b|wp-json|\\.(jpg|png|webp)$", RegexOption.IGNORE_CASE)
         /** Ordering and social sites, which don't let servers read them. */
         private val OTHER_SITES = listOf("doordash.com", "ubereats.com", "grubhub.com", "toasttab.com", "facebook.com", "instagram.com", "google.com", "opentable.com", "yelp.com", "postmates.com", "twitter.com", "x.com", "tiktok.com", "youtube.com")
@@ -458,6 +587,23 @@ class Menus(
             endRow()
             return rows
         }
+    }
+}
+
+/** PDFs for the AI at home, by way of poppler's tools. Without them it's as if the PDF were empty. */
+private object Pdf {
+    fun text(bytes: ByteArray) = run(bytes) { folder, pdf -> listOf("pdftotext", "-layout", "-l", "12", pdf, "$folder/out.txt") }.singleOrNull()?.decodeToString()?.replace('\u000c', '\n').orEmpty()
+    fun pictures(bytes: ByteArray) = run(bytes) { folder, pdf -> listOf("pdftoppm", "-jpeg", "-r", "130", "-scale-to", "2200", "-l", "6", pdf, "$folder/out") }
+
+    private fun run(bytes: ByteArray, command: (File, String) -> List<String>): List<ByteArray> {
+        val folder = Files.createTempDirectory("pdf").toFile()
+        try {
+            val pdf = File(folder, "in.pdf").apply { writeBytes(bytes) }
+            val p = ProcessBuilder(command(folder, pdf.path)).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+            if (!p.waitFor(60, TimeUnit.SECONDS)) { p.destroyForcibly(); return emptyList() }
+            return folder.listFiles().orEmpty().filter { it.name.startsWith("out") }.sortedBy { it.name }.map { it.readBytes() }
+        } catch (e: IOException) { println("PDF tools are missing: ${e.message}"); return emptyList() }
+        finally { folder.deleteRecursively() }
     }
 }
 
