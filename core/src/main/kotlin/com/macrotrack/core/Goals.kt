@@ -34,11 +34,11 @@ enum class Diet(val label: String, val about: String, val rule: String = "", val
     fun forbids(foods: List<String>): Boolean {
         val no = when (this) {
             VEGETARIAN -> meat; VEGAN -> "$meat|eggs?|milk|cheese|butter|cream|yogurt|honey|mayonnaise|mayo"
-            PALEO -> "bread|pasta|macaroni|spaghetti|noodles?|rice|corn|tortillas?|buns?|grits|(?:black|pinto|kidney|refried|white|navy) beans?|lentils?|chickpeas?|tofu|milk|cheese|yogurt|sour cream"
-            KETO -> "bread|pasta|macaroni|spaghetti|noodles?|rice|corn|potato(?:es)?|(?:black|pinto|kidney|refried|white|navy) beans?|sugar"
+            PALEO -> "bread|pasta|macaroni|spaghetti|noodles?|rice|corn|tortillas?|buns?|grits|(?:black|pinto|kidney|refried|white|navy|baked) beans?|lentils?|chickpeas?|hummus|tofu|edamame|soy|peanuts?|oats|oatmeal|granola|quinoa|crackers?|milk|cheese|yogurt|sour cream"
+            KETO -> "oats|oatmeal|granola|quinoa|bread|pasta|macaroni|spaghetti|noodles?|rice|corn|potato(?:es)?|(?:black|pinto|kidney|refried|white|navy) beans?|sugar"
             else -> return false
         }
-        return foods.any { f -> Regex("\\b(?:$no)\\b").containsMatchIn(f.lowercase().replace(Regex("(?:peanut|almond|cashew) butter|butter (?:beans?|lettuce)|(?:almond|soy|oat|coconut) (?:milk|cream)|cauliflower rice|vegan \\w+"), "")) }
+        return foods.any { f -> Regex("\\b(?:$no)\\b").containsMatchIn(f.lowercase().replace("peanut butter", "peanut").replace(Regex("(?:almond|cashew) butter|butter (?:beans?|lettuce)|(?:almond|oat|coconut) (?:milk|cream)|(?<=soy) milk|cauliflower rice|vegan \\w+"), "")) }
     }
 }
 private const val meat = "chicken|turkey|duck|beef|steak|pork|ham|bacon|sausages?|lamb|veal|hot dogs?|pepperoni|fish|salmon|tuna|cod|tilapia|shrimp|crab|lobster|grouper|trout|catfish|anchov(?:y|ies)|chorizo|carnitas|venison"

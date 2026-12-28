@@ -57,7 +57,7 @@ class Server(private val gemini: GeminiClient, private val accounts: Accounts, p
                 "/v1/meal" -> json.decodeFromString(MealRequest.serializer(), body).let { r -> { gemini.describeMeal(r.text.take(4000), r.photos.take(MAX_PHOTOS)) } }
                 "/v1/recipe" -> json.decodeFromString(RecipeRequest.serializer(), body).let { r -> { listOfNotNull(gemini.recipe(r.text.take(RecipeReader.MAX_TEXT))) } }
                 "/v1/plan" -> json.decodeFromString(PlanRequest.serializer(), body).let { r -> {
-                    ideas = gemini.plan(r.copy(protein = r.protein.take(200), cuisine = r.cuisine.take(60), have = r.have.take(1000), meal = r.meal.take(20), seen = r.seen.takeLast(12).map { it.take(80) }))
+                    ideas = gemini.plan(r.copy(protein = r.protein.take(200), cuisine = r.cuisine.take(60), have = r.have.take(1000), meal = r.meal.take(20), wish = r.wish.take(200), avoid = r.avoid.copy(words = r.avoid.words.take(300)), seen = r.seen.takeLast(12).map { it.take(80) }))
                     emptyList()
                 } }
                 "/v1/label" -> json.decodeFromString(LabelRequest.serializer(), body).let { r -> { gemini.readPhoto(r.jpegBase64) } }

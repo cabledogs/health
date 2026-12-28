@@ -1,10 +1,11 @@
 # MacroTrack
 
-Android app for calories, carbs, fat and protein, with exercise, weight and fasting tracking, a meal planner and an optional home server for AI.
+Android app for calories, carbs, fat and protein, with exercise, workout routines, weight and fasting tracking, week plans with meal prep and groceries, watches and scales through Health Connect, and an optional home server for AI.
 
 - `app` Android app (Jetpack Compose, CameraX, ML Kit)
 - `core` goal maths, label and speech parsing, food lookups, server client; plain Kotlin
 - `server` home server; see `server/README.md`
+- `core/src/main/resources/recipes.txt` the built-in cookbook, one recipe a line; its nutrition comes from the USDA list
 - `tools/build_foods.py` rebuilds the bundled food list from USDA FoodData Central
 
 Build: open in Android Studio, or `gradle :app:assembleRelease :server:serverJar` (Gradle 8.13+, JDK 17+).

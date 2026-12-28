@@ -34,7 +34,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /** The ones left out are opened from Today, so the bar has room for a big add button. */
-enum class Tab(val label: String, val inBar: Boolean = true) { TODAY("Today"), QUICK("Quick add"), EAT_OUT("Eat out"), GOALS("Goals"), EXERCISE("Exercise", false), WEIGHT("Weight", false), PLAN("Meal planner", false), FASTING("Fasting", false) }
+enum class Tab(val label: String, val inBar: Boolean = true) { TODAY("Today"), QUICK("Quick add"), EAT_OUT("Eat out"), GOALS("Goals"), EXERCISE("Exercise", false), WEIGHT("Weight", false), PLAN("Meal planner", false), ROUTINES("Workouts", false), FASTING("Fasting", false) }
 
 /** A fast food meal being put together. [open] is what hasn't been answered yet. */
 data class ComboState(
@@ -142,6 +142,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     val hasServer get() = serverAddress.isNotBlank() && serverToken.isNotBlank()
 
+    val planner = Planner(this, prefs)
+    val training = Training(this, prefs)
+
     /** Today's targets, raised in proportion when the user eats back exercise calories. */
     val target: Macros? get() = plan?.target?.let { if (eatBack && it.kcal > 0) it * ((it.kcal + state.burned) / it.kcal) else it }
     val remaining: Macros? get() = target?.let { it - state.eaten }
@@ -159,6 +162,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
             if (shown == day) { state = s; startWeight = w }
             fasts = withContext(Dispatchers.IO) { diary.fasts() }
+            lastAte = withContext(Dispatchers.IO) { diary.lastAte() }
+            training.last = withContext(Dispatchers.IO) { diary.workouts().asReversed().flatMap { it.sets }.associateBy { it.move } }
             weights = withContext(Dispatchers.IO) { diary.weights() }
             days = withContext(Dispatchers.IO) { diary.days(LocalDate.now().minusDays(60)) }
             measured = profile?.let { Measured.from(days, it, LocalDate.now().toEpochDay(), eatBack) }
@@ -169,6 +174,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun onResume() {
         val now = LocalDate.now()
         if (now != today) { if (day == today) day = now; today = now; refresh() }
+        syncHealth()
     }
 
     init { viewModelScope.launch(Dispatchers.Default) { LocalFoods.warmUp() } }
@@ -286,7 +292,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         change { diary.saveFood(c.day, option, c.id) }
     }
 
-    fun undoAdded() { val a = added ?: return; forgetAdded(); change { a.ids.forEach { diary.delete("food", it) } } }
+    fun undoAdded() { val a = added ?: return; forgetAdded(); planner.forget(a.ids); change { a.ids.forEach { diary.delete("food", it) } } }
 
     // ---- Quick add ----
 
@@ -481,30 +487,89 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+        /** When the food being checked was eaten. Null leaves it at now, or at what an entry already says. */
+    var eatenAt by mutableStateOf<LocalTime?>(null)
+    private fun moment(on: LocalDate) = eatenAt?.let { on.atTime(it).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli().let { t -> if (on == LocalDate.now()) minOf(t, System.currentTimeMillis()) else t } }
+
     fun addByHand() = open(Food("", "1 serving", Macros(), source = "Added by hand"))
     fun edit(e: FoodEntry) { meal = e.meal; open(Food(e.name, e.serving, e.perServing, e.quantity, e.source), e.id) }
-    fun open(f: Food, id: Long? = null) { drafts.clear(); drafts += f; overlay = Overlay.Review(id) }
+    fun open(f: Food, id: Long? = null) { eatenAt = null; drafts.clear(); drafts += f; overlay = Overlay.Review(id) }
 
     private fun review(foods: List<Food>, ifEmpty: String) {
         if (foods.isEmpty()) { message = ifEmpty; return }
-        drafts.clear(); drafts += foods; overlay = Overlay.Review()
+        eatenAt = null; drafts.clear(); drafts += foods; overlay = Overlay.Review()
     }
 
     fun saveDrafts() {
         val id = (overlay as? Overlay.Review)?.editing
         val foods = drafts.map { it.copy(name = it.name.trim().ifBlank { "Food" }) }
-        val on = day; val at = if (id == null) mealNow else meal
+        val on = day; val at = if (id == null) mealNow else meal; val time = moment(on)
         forgetAdded(); overlay = null; tab = Tab.TODAY; meal = null
         if (id == null) ate(on, foods)
-        viewModelScope.launch { withContext(Dispatchers.IO) { foods.forEach { diary.saveFood(on, it, id, at) } }; refresh() }
+        viewModelScope.launch { withContext(Dispatchers.IO) { foods.forEach { if (time == null) diary.saveFood(on, it, id, at) else diary.saveFood(on, it, id, at, time) } }; refresh() }
     }
 
-    fun deleteFood(id: Long) { forgetAdded(); if (overlay is Overlay.Review) overlay = null; change { diary.delete("food", id) } }
+    fun deleteFood(id: Long) { forgetAdded(); planner.forget(listOf(id)); if (overlay is Overlay.Review) overlay = null; change { diary.delete("food", id) } }
+
+    /** One tap logs a planned meal as one entry. */
+    internal fun logPlanned(p: PlannedMeal, saved: (Long) -> Unit) {
+        val on = LocalDate.ofEpochDay(p.day)
+        if (on.isAfter(LocalDate.now())) { message = "That meal is planned for later."; return }
+        val f = Food(p.idea.name, "1 serving", p.idea.total, p.servings, "Meal plan, from USDA's numbers")
+        viewModelScope.launch {
+            val id = withContext(Dispatchers.IO) { diary.saveFood(on, f, meal = Meal.entries[p.meal]) }
+            saved(id); forgetAdded(); added = Added(on, listOf(f), listOf(id)); ate(on, listOf(f))
+            refresh()
+        }
+    }
 
     // ---- Exercise ----
 
+    internal fun logWorkout(w: Workout, minutes: Double, kcal: Double) {
+        message = "Logged ${w.routine.name}: ${minutes.toInt()} minutes, about ${kcal.toInt()} calories"
+        val on = java.time.Instant.ofEpochMilli(w.start).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        change { diary.saveExercise(on, w.routine.name, minutes, kcal, w.start); diary.saveWorkout(w, w.start + (minutes * 60_000).toLong()) }
+    }
+
+    // ---- Watches and scales ----
+
+    /** Replaced in tests. */
+    internal var health: HealthLink = HealthConnect(app)
+    /** Explains how health data is used, which Android lets people ask for. */
+    var showHealthUse by mutableStateOf(false)
+    var healthOn by mutableStateOf(prefs.health); private set
+    var steps by mutableStateOf<Long?>(null); private set
+    /** When the watch and scale were last read. */
+    var healthRead by mutableStateOf<Long?>(null); private set
+    private var healthJob: Job? = null
+
+    /** The user answered Android's question about what may be read. */
+    fun healthAnswered(granted: Set<String>) {
+        if (granted.isEmpty()) { message = "Nothing was allowed, so nothing is read. You can change that in Health Connect's settings."; return }
+        healthOn = true; prefs.health = true; syncHealth(told = true)
+    }
+    fun stopHealth() { healthJob?.cancel(); healthOn = false; prefs.health = false; steps = null; healthRead = null }
+
+    /** Reads the last two weeks, since watches often hand over their numbers late. */
+    fun syncHealth(told: Boolean = false) {
+        if (!healthOn || healthJob?.isActive == true) return
+        healthJob = viewModelScope.launch {
+            try {
+                if (health.status != HealthLink.Status.READY || withContext(Dispatchers.IO) { health.allowed() }.isEmpty()) { if (told) message = "Health Connect isn't sharing anything. Tap Choose what's shared."; return@launch }
+                val news = withContext(Dispatchers.IO) { health.read(LocalDate.now().minusDays(13).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant()) }
+                val kg = profile?.weightKg ?: 80.0; val skipped = prefs.healthSkipped
+                val (moved, weighed) = withContext(Dispatchers.IO) { diary.addWorkouts(news.workouts, kg, skipped) to diary.addWeights(news.weights, skipped) }
+                steps = news.steps; healthRead = System.currentTimeMillis()
+                if (weighed) weightChange {} else if (moved) refresh()
+                if (told) message = if (news.workouts.isEmpty() && news.weights.isEmpty()) "Connected, but there are no workouts or weigh-ins from the last two weeks. Check that your watch or scale app shares with Health Connect." else "Up to date"
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { if (told) message = "Health Connect couldn't be read. Try again." }
+        }
+    }
+
+
     fun addExercise(name: String, minutes: Double, kcal: Double) { val on = day; change { diary.saveExercise(on, name, minutes, kcal) } }
-    fun deleteExercise(id: Long) = change { diary.delete("exercise", id) }
+    fun deleteExercise(e: ExerciseEntry) { e.source?.let { prefs.healthSkipped += it }; change { diary.delete("exercise", e.id) } }
     fun setActivityGoals(burn: Int, minutes: Int) { burnGoal = burn; prefs.burnGoal = burn; minutesGoal = minutes; prefs.minutesGoal = minutes }
     fun changeEatBack(v: Boolean) { eatBack = v; prefs.eatBack = v; refresh() }
 
@@ -532,7 +597,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         weightChange { diary.saveWeight(on, kg) }
     }
 
-    fun deleteWeight(w: WeightEntry) = weightChange { diary.deleteWeight(w.day) }
+    fun deleteWeight(w: WeightEntry) { if (w.fromScale) prefs.healthSkipped += weightKey(w.day); weightChange { diary.deleteWeight(w.day) } }
 
     /** A better goal, once the diary shows the present one is off. Offered at most once a week. */
     val advice: Pair<Measured, Plan>? get() {
@@ -663,6 +728,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var planProtein by mutableStateOf("")
     var planCuisine by mutableStateOf("")
     var planHave by mutableStateOf(prefs.pantry)
+    fun changePantry(s: String) { planHave = s; prefs.pantry = s }
     var planMeal by mutableStateOf<Meal?>(null)
     var ideas by mutableStateOf(emptyList<PlanIdea>()); private set
     var keptIdeas by mutableStateOf(prefs.ideas); private set
@@ -683,12 +749,24 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (planProtein.isBlank()) { message = "Say what protein you have first."; return }
         prefs.pantry = planHave
         val meal = planMeal ?: mealNow
-        val r = PlanRequest(planProtein.trim(), planCuisine.trim(), planHave.trim(), meal.label, planBudget(meal) ?: Macros(), if (more) ideas.map { it.name } else emptyList(), profile?.diet ?: Diet.BALANCED)
+        val r = PlanRequest(planProtein.trim(), planCuisine.trim(), planHave.trim(), meal.label, planBudget(meal) ?: Macros(), if (more) ideas.map { it.name } else emptyList(), profile?.diet ?: Diet.BALANCED, planner.avoided)
         run("Thinking up meals. This can take a minute") {
             try {
                 val found = askPlan?.invoke(r) ?: withContext(Dispatchers.IO) { server.plan(r) }
                 if (found.isEmpty()) message = "No usable ideas came back. Try again, or name the ingredients more simply."
                 else ideas = if (more) found + ideas else found
+            } catch (e: ServerDownException) { message = "Your server didn't answer. Try again shortly." }
+        }
+    }
+
+    /** Asks the AI for recipes that aren't in the cookbook. */
+    fun findRecipes() {
+        val p = planner; val meal = p.meal?.let { Meal.entries[it] } ?: mealNow
+        val r = PlanRequest("", p.cuisine.orEmpty(), "", meal.label, planBudget(meal) ?: Macros(), p.fresh.map { it.name }, profile?.diet ?: Diet.BALANCED, p.avoided, p.text.trim())
+        run("Thinking up recipes. This can take a minute") {
+            try {
+                val found = askPlan?.invoke(r) ?: withContext(Dispatchers.IO) { server.plan(r) }
+                if (found.isEmpty()) message = "No usable recipes came back. Try other words. If this keeps happening, your server may need updating." else p.fresh = found + p.fresh
             } catch (e: ServerDownException) { message = "Your server didn't answer. Try again shortly." }
         }
     }
@@ -703,6 +781,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var fasts by mutableStateOf(emptyList<FastEntry>()); private set
     var fastHours by mutableStateOf(prefs.fastHours); private set
     val fast get() = fasts.firstOrNull { it.end == null }
+    /** When something was last eaten, so a fast can start from there. */
+    var lastAte by mutableStateOf<Long?>(null); private set
+    val fastFromMeal get() = lastAte?.takeIf { t -> fast == null && t <= now() && now() - t < 24 * 3_600_000L && fasts.none { (it.end ?: 0) > t } }
     /** Set when food is logged during a fast, so the user can say whether that ended it. */
     var brokeFast by mutableStateOf(false); private set
     internal var now: () -> Long = System::currentTimeMillis
@@ -711,7 +792,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun keepFasting() { brokeFast = false }
 
     fun changeFastHours(h: Int) { fastHours = h; prefs.fastHours = h; fast?.let { f -> change { diary.saveFast(f.copy(goalHours = h)) } } }
-    fun startFast() { if (fast == null) { brokeFast = false; val f = FastEntry(0, now(), null, fastHours); change { diary.saveFast(f) } } }
+    fun startFast(from: Long = now()) { if (fast == null) { brokeFast = false; val f = FastEntry(0, from, null, fastHours); change { diary.saveFast(f) } } }
     fun endFast() { val f = fast ?: return; brokeFast = false; val end = now(); change { diary.saveFast(f.copy(end = maxOf(end, f.start))) } }
     fun deleteFast(f: FastEntry) { brokeFast = false; change { diary.delete("fast", f.id) } }
 

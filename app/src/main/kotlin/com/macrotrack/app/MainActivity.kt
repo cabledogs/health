@@ -33,6 +33,7 @@ class MainActivity : ComponentActivity() {
 
     private fun shared(intent: Intent) {
         val reopened = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (intent.action == "androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" || intent.action == Intent.ACTION_VIEW_PERMISSION_USAGE) model.showHealthUse = true
         if (intent.action == Intent.ACTION_SEND && !reopened) intent.getStringExtra(Intent.EXTRA_TEXT)?.let { model.onShared(it) }
     }
 

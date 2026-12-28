@@ -4,6 +4,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
 }
 
 // Updates only install over the old app when they are signed with the same key, so keep the keystore.
@@ -17,8 +18,8 @@ android {
         applicationId = "com.macrotrack.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 17
-        versionName = "1.16"
+        versionCode = 18
+        versionName = "1.17"
         // Every current phone; leaves out emulator-only builds of the camera libraries.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
@@ -54,6 +55,10 @@ dependencies {
     // Bundled models: both work offline and without Google Play services.
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    // Reads what watches and smart scales leave in Android's shared health store.
+    implementation("androidx.health.connect:connect-client:1.1.0")
+    // Health Connect swaps out a small part of Guava that the camera code needs, so all of it has to be there.
+    implementation("com.google.guava:guava:31.1-android")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16.1")
     testImplementation("androidx.compose.ui:ui-test-junit4")

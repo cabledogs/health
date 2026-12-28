@@ -1,7 +1,7 @@
 package com.macrotrack.core
 
 /** One food from a spoken sentence. [unit] is null for countable things ("2 eggs"). */
-data class SpokenItem(val quantity: Double, val unit: String?, val food: String)
+@kotlinx.serialization.Serializable data class SpokenItem(val quantity: Double, val unit: String?, val food: String)
 
 object MealParser {
     private val unitWords = mapOf(

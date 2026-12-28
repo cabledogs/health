@@ -134,6 +134,7 @@ fun ReviewScreen(m: AppModel) {
     Page(if (editing) "Edit food" else "Check and add") {
         m.drafts.forEachIndexed { i, f -> key(i, m.drafts.size) { DraftEditor(f, m.drafts.size > 1, { m.drafts[i] = it }) { m.drafts.removeAt(i) } } }
         MealPicker(m, if (editing) m.meal else m.mealNow)
+        EatenAt(m, m.state.foods.firstOrNull { it.id == (m.overlay as? Overlay.Review)?.editing }?.at, editing)
         val total = m.drafts.fold(Macros()) { a, f -> a + f.total }
         Text("Total: ${total.kcal.roundToInt()} cal, ${total.carbs.roundToInt()} g carbs, ${total.fat.roundToInt()} g fat, ${total.protein.roundToInt()} g protein",
             style = MaterialTheme.typography.titleMedium)
@@ -149,6 +150,24 @@ fun ReviewScreen(m: AppModel) {
                 TextButton({ m.deleteFood(e.id) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Icon(Icons.Default.DeleteOutline, null); Spacer(Modifier.width(8.dp)); Text("Delete") }
             }
         }
+    }
+}
+
+/** When the food was eaten. [saved] is what the entry being changed says. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EatenAt(m: AppModel, saved: Long?, editing: Boolean) {
+    var asking by remember { mutableStateOf(false) }
+    val zone = java.time.ZoneId.systemDefault()
+    val old = saved?.let { java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalTime() }
+    val time = m.eatenAt ?: old
+    val words = time?.format(DateTimeFormatter.ofPattern("h:mm a")) ?: if (editing || m.day != LocalDate.now()) "no time set" else "now"
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Text("Eaten: $words"); TextButton({ asking = true }) { Text("Change time") } }
+    if (asking) {
+        val start = time ?: java.time.LocalTime.now()
+        val picked = rememberTimePickerState(start.hour, start.minute, is24Hour = false)
+        AlertDialog({ asking = false }, title = { Text("When did you eat it?") }, text = { TimeInput(picked) },
+            confirmButton = { TextButton({ m.eatenAt = java.time.LocalTime.of(picked.hour, picked.minute); asking = false }) { Text("Set") } }, dismissButton = { TextButton({ asking = false }) { Text("Cancel") } })
     }
 }
 
@@ -325,6 +344,10 @@ fun ExerciseScreen(m: AppModel) {
             m.state.burned, m.burnGoal.toDouble(), "cal", MaterialTheme.colorScheme.primary, overIsBad = false)
         GoalBar("Active this week", m.state.weekMinutes, m.minutesGoal.toDouble(), "min", NutrientColors.protein, overIsBad = false)
 
+        m.steps?.let { if (m.day == LocalDate.now()) Muted("${"%,d".format(it)} steps today, from your watch or phone") }
+        val today = m.training.today(m.day.dayOfWeek.value)
+        FilledTonalButton({ m.go(Tab.ROUTINES) }, Modifier.fillMaxWidth()) { Icon(Icons.Default.FitnessCenter, null); Spacer(Modifier.width(8.dp)); Text(m.training.active?.let { "Go on with ${it.routine.name}" } ?: today.firstOrNull()?.let { "Workouts. Today: ${it.name}" } ?: "Workout routines") }
+
         Heading("Log exercise")
         FilledTonalButton(speak, Modifier.fillMaxWidth()) { Icon(Icons.Default.Mic, null); Spacer(Modifier.width(8.dp)); Text("Say it, like \"ran for 30 minutes\"") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -355,8 +378,8 @@ fun ExerciseScreen(m: AppModel) {
         if (m.state.exercises.isNotEmpty()) Heading("Logged")
         m.state.exercises.forEach { e ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { Text(e.name, fontWeight = FontWeight.Medium); Muted("${e.minutes.show()} min") }
-                Text("${e.kcal.roundToInt()} cal"); IconButton({ m.deleteExercise(e.id) }) { Icon(Icons.Default.DeleteOutline, "Delete ${e.name}") }
+                Column(Modifier.weight(1f)) { Text(e.name, fontWeight = FontWeight.Medium); Muted((e.at?.let { clock(it) + ", " } ?: "") + "${e.minutes.roundToInt()} min" + if (e.source != null) ", from your watch" else "") }
+                Text("${e.kcal.roundToInt()} cal"); IconButton({ m.deleteExercise(e) }) { Icon(Icons.Default.DeleteOutline, "Delete ${e.name}") }
             }
         }
 
@@ -375,6 +398,7 @@ fun ExerciseScreen(m: AppModel) {
             }
             Switch(m.eatBack, m::changeEatBack)
         }
+        Devices(m)
     }
 }
 
@@ -405,6 +429,7 @@ fun GoalsScreen(m: AppModel) = Page("Goals") {
         m.plan?.let { p -> PlanSummary(m, p, old!!) }
 
         DietPicker(m, old?.diet ?: diet) { diet = it; m.changeDiet(it) }
+        AvoidPicker(m)
 
         Heading(if (old == null) "About you" else "Update your details")
         Choices(listOf(false, true), m.metric, { if (it) "cm and kg" else "ft and lb" }, m::changeMetric)
@@ -440,6 +465,8 @@ fun GoalsScreen(m: AppModel) = Page("Goals") {
     }
     HorizontalDivider()
     Colors(m)
+    HorizontalDivider()
+    Devices(m)
     HorizontalDivider()
     HomeServer(m)
 }

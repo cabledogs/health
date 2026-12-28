@@ -46,7 +46,7 @@ fun App(m: AppModel) {
         }
         else -> Unit
     }
-    BackHandler(m.overlay != null || m.tab != Tab.TODAY) { if (m.overlay is Overlay.Combo) m.dropCombo() else if (m.overlay != null) m.overlay = null else m.go(Tab.TODAY) }
+    BackHandler(m.overlay != null || m.tab != Tab.TODAY) { if (m.overlay is Overlay.Combo) m.dropCombo() else if (m.overlay != null) m.overlay = null else if (m.tab == Tab.ROUTINES && m.training.editing != null && m.training.active == null) m.training.editing = null else m.go(Tab.TODAY) }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
@@ -75,6 +75,7 @@ fun App(m: AppModel) {
                 m.tab == Tab.TODAY -> TodayScreen(m)
                 m.tab == Tab.QUICK -> QuickScreen(m)
                 m.tab == Tab.WEIGHT -> WeightScreen(m)
+                m.tab == Tab.ROUTINES -> RoutinesScreen(m)
                 m.tab == Tab.PLAN -> PlanScreen(m)
                 m.tab == Tab.FASTING -> FastingScreen(m)
                 m.tab == Tab.EAT_OUT -> EatOutScreen(m)
@@ -83,6 +84,7 @@ fun App(m: AppModel) {
             }
         }
     }
+    if (m.showHealthUse) HealthUse(m)
     m.site?.let { SiteScreen(m, it) }
     m.busy?.let { label ->
         AlertDialog({}, confirmButton = { TextButton(m::cancel) { Text("Cancel") } }, text = {

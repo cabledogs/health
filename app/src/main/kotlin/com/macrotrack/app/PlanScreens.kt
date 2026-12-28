@@ -26,7 +26,7 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 @Composable
-private fun BackToToday(m: AppModel) = TextButton({ m.go(Tab.TODAY) }, contentPadding = PaddingValues(0.dp)) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null); Text("Today") }
+internal fun BackToToday(m: AppModel) = TextButton({ m.go(Tab.TODAY) }, contentPadding = PaddingValues(0.dp)) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null); Text("Today") }
 
 // ---- Meal planner ----
 
@@ -35,9 +35,8 @@ private val meatless = listOf("Eggs", "Beans", "Lentils", "Chickpeas", "Tofu", "
 private val cuisines = listOf("American", "Southern", "Mexican", "Italian", "Asian", "Mediterranean", "BBQ")
 
 @Composable
-fun PlanScreen(m: AppModel) = Page("Meal planner") {
-    BackToToday(m)
-    if (!m.canPlan) { Muted("Your home server thinks up the meals. Sign in to it under Goals to use the planner."); Button({ m.go(Tab.GOALS) }) { Text("Open Goals") }; return@Page }
+internal fun ColumnScope.IdeasPage(m: AppModel) {
+    if (!m.canPlan) { Muted("Your home server thinks up the meals. Sign in to it under Goals to use the planner."); Button({ m.go(Tab.GOALS) }) { Text("Open Goals") }; return }
     Heading("What protein do you have?")
     OutlinedTextField(m.planProtein, { m.planProtein = it }, Modifier.fillMaxWidth(), label = { Text("Protein") }, placeholder = { Text("Chicken thighs") }, singleLine = true, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
     val diet = m.profile?.diet ?: Diet.BALANCED
@@ -67,7 +66,9 @@ fun PlanScreen(m: AppModel) = Page("Meal planner") {
 @Composable
 private fun IdeaCard(m: AppModel, i: PlanIdea, budget: Macros?) = key(i.name) {
     var open by rememberSaveable { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
     val kept = m.keptIdeas.any { it.name == i.name }
+    if (adding) AddToPlan(m, i, null) { adding = false }
     Panel {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -88,6 +89,7 @@ private fun IdeaCard(m: AppModel, i: PlanIdea, budget: Macros?) = key(i.name) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton({ open = !open }) { Text(if (open) "Hide recipe" else "Show recipe") }
             TextButton({ m.cookIdea(i) }) { Text("Log it") }
+            TextButton({ adding = true }) { Text("Add to plan") }
         }
     }
 }
@@ -141,7 +143,8 @@ fun FastingScreen(m: AppModel) = Page("Fasting") {
             val closes = last?.let { it.end!! + (24 - it.goalHours) * 3_600_000L }
             Text(if (closes != null && now < closes) "Eating until ${clock(closes)}" else "Not fasting", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
             Muted("Start when you finish your last meal. You can change the time afterward if you forget.")
-            Button(m::startFast, Modifier.fillMaxWidth()) { Text("Start fasting") }
+            Button({ m.startFast() }, Modifier.fillMaxWidth()) { Text("Start fasting") }
+            m.fastFromMeal?.let { t -> OutlinedButton({ m.startFast(t) }, Modifier.fillMaxWidth()) { Text("Start from my last meal, ${dayAndClock(t)}") } }
         }
     }
     Heading("Plan")

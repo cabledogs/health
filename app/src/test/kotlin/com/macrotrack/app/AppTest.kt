@@ -345,7 +345,7 @@ class AppTest {
         rule.setContent { MacroTheme(m.accent, m.brightness) { App(m) } }
         fun until(ok: () -> Boolean) = rule.waitUntil(5000) { rule.waitForIdle(); ok() }
         fun tap(text: String) = rule.onNodeWithText(text).performScrollTo().performClick()
-        tap("Meal planner"); rule.onNodeWithText("Open Goals").assertExists(); rule.runOnIdle { m.go(Tab.TODAY) }
+        tap("Meal planner"); tap("Use what I have"); rule.onNodeWithText("Open Goals").assertExists(); rule.runOnIdle { m.go(Tab.TODAY) }
         val asked = mutableListOf<PlanRequest>()
         fun f(n: String, s: String, k: Double, p: Double) = Food(n, s, Macros(k, 20.0, 8.0, p), source = "USDA")
         m.askPlan = { r -> asked += r; listOf(PlanIdea(if (r.seen.isEmpty()) "Chicken burrito bowl" else "Chicken tacos", listOf(f("Chicken breast", "5 oz", 228.0, 42.0), f("Rice, white, cooked", "1 cup", 210.0, 4.0)), listOf("Season and cook the chicken.", "Serve it over the rice."), listOf("salsa"))) }
@@ -384,6 +384,101 @@ class AppTest {
         rule.onNodeWithText("Look it up").performScrollTo().performClick(); waitFor("Open its website and read it here"); shot("27-menu-refused")
         rule.onNodeWithText("Open its website and read it here").performScrollTo().performClick(); rule.waitForIdle()
         assertEquals("Giulietta's", m.site!!.name); rule.onNodeWithText("Read this menu").assertExists(); rule.onNodeWithText("Close").performClick(); assertNull(m.site)
+    }
+
+    private fun ready(): AppModel {
+        val m = AppModel(RuntimeEnvironment.getApplication() as Application)
+        rule.setContent { MacroTheme(m.accent, m.brightness) { App(m) } }
+        rule.runOnIdle { m.saveProfile(Profile(Sex.MALE, 40, 178.0, 90.0, 82.0, com.macrotrack.core.Activity.LIGHT, 0.45)) }; rule.waitUntil(5000) { rule.waitForIdle(); m.target != null && m.weights.isNotEmpty() }
+        return m
+    }
+    private fun tap(text: String) = rule.onNodeWithText(text).performScrollTo().performClick()
+    private fun until(ok: () -> Boolean) = rule.waitUntil(5000) { rule.waitForIdle(); ok() }
+
+    @Test fun weekPlan() {
+        val m = ready(); val p = m.planner; val today = java.time.LocalDate.now()
+        rule.runOnIdle { m.go(Tab.GOALS) }; tap("Shellfish"); rule.onNodeWithText("Anything else").performScrollTo().performTextInput("mushrooms"); shot("30-avoid")
+        rule.runOnIdle { m.go(Tab.TODAY) }; tap("Meal planner"); waitFor("Which meals?")
+        rule.onNode(isToggleable() and hasAnySibling(hasText("Meal prep")), true).let { rule.runOnIdle { p.change(p.setup.copy(prep = true)) } }
+        rule.onNodeWithContentDescription("More").performScrollTo().performClick(); shot("31-new-plan"); tap("Build my plan"); until { p.week != null }
+        shot("32-week")
+        val w = p.week!!; assertEquals(28, w.meals.size); assertEquals(2, w.people)
+        assertTrue(w.meals.none { x -> x.items.any { "shrimp" in it.food || "mushroom" in it.food } })
+        for (d in w.start until w.start + 7) assertEquals(m.target!!.kcal, w.total(d).kcal, m.target!!.kcal * 0.1)
+        // Swapping changes the whole batch.
+        val lunch = w.on(w.start)[1]; rule.onAllNodesWithContentDescription("Swap ${lunch.idea.name}")[0].performScrollTo().performClick(); until { p.week != w }
+        assertTrue(p.week!!.on(w.start)[1].idea.name != lunch.idea.name)
+        tap("Meal prep"); waitFor("Start at the top"); val dish = p.week!!.batches.getValue(w.start).maxBy { b -> Cookbook.all.first { it.name == b.idea.name }.minutes }
+        rule.onAllNodesWithText(dish.idea.name)[0].performScrollTo().performClick(); waitFor("For all of it"); shot("33-prep")
+        tap("Groceries"); waitFor("things to buy"); val first = p.week!!.groceries.first()
+        rule.onNodeWithText(first.name).performScrollTo().performClick(); assertTrue(first.key in p.week!!.ticked)
+        rule.onNodeWithText("Add something").performScrollTo().performTextInput("Paper towels"); rule.onNodeWithContentDescription("Add to the list").performClick(); until { "Paper towels" in p.week!!.extras }; shot("34-groceries")
+        p.shareText().let { assertTrue("- Paper towels" in it && "- ${first.name}:" !in it) }
+        val second = p.week!!.groceries[1]; rule.runOnIdle { m.changePantry(second.name) }; waitFor("You already have"); assertTrue("- ${second.name}:" !in p.shareText())
+        // Recipes go into the plan, and Today logs what's planned in one tap.
+        tap("Recipes"); rule.onNodeWithText("Search recipes").performTextInput("turkey chili"); waitFor("1 recipe"); tap("Turkey chili"); waitFor("Add to plan"); shot("35-recipes"); tap("Add to plan"); rule.onNodeWithText("Add").performClick(); rule.waitForIdle()
+        assertEquals("Turkey chili", p.planned(today, Meal.DINNER).single().idea.name)
+        rule.runOnIdle { m.go(Tab.TODAY) }; waitFor("Turkey chili"); rule.onNodeWithText("Turkey chili").performScrollTo(); shot("36-today-planned")
+        val planned = p.planned(today, Meal.DINNER).single(); rule.runOnIdle { p.log(planned) }; until { m.state.foods.size == 1 }
+        assertEquals(planned.total.kcal, m.state.eaten.kcal, 0.01); assertEquals(Meal.DINNER, m.state.foods[0].meal); assertTrue(p.planned(today, Meal.DINNER).isEmpty())
+        // The plan outlives the app, and undoing opens the meal again.
+        assertEquals(p.week, Prefs(RuntimeEnvironment.getApplication()).week)
+        tap("Undo"); until { m.state.foods.isEmpty() }; assertEquals("Turkey chili", p.planned(today, Meal.DINNER).single().idea.name)
+        // The AI can add to the cookbook.
+        var asked: PlanRequest? = null; m.askPlan = { asked = it; listOf(PlanIdea("Noodle soup", listOf(Food("Noodles", "1 cup", Macros(400.0, 60.0, 8.0, 20.0), source = "USDA")))) }
+        rule.runOnIdle { p.text = "noodle soup"; m.findRecipes() }; until { p.fresh.isNotEmpty() }; assertEquals("noodle soup", asked!!.wish); assertEquals(setOf(Avoid.SHELLFISH), asked!!.avoid.kinds)
+    }
+
+    @Test fun foodTimes() {
+        val m = ready(); val zone = java.time.ZoneId.systemDefault()
+        rule.runOnIdle { m.open(Food("Toast", "1 slice", Macros(80.0), source = "x")) }; rule.onNodeWithText("Eaten: now").assertExists(); tap("Add to diary"); until { m.state.foods.size == 1 }
+        val at = m.state.foods[0].at!!; assertTrue(System.currentTimeMillis() - at < 60_000)
+        // Changing the time of an entry keeps everything else, and a later edit keeps the time.
+        rule.runOnIdle { m.edit(m.state.foods[0]); m.eatenAt = java.time.LocalTime.MIDNIGHT }; rule.onNodeWithText("Eaten: 12:00 AM").assertExists(); shot("37-time"); tap("Save"); until { m.state.foods[0].at != at }
+        val midnight = java.time.LocalDate.now().atStartOfDay(zone).toInstant().toEpochMilli(); assertEquals(midnight, m.state.foods[0].at)
+        rule.runOnIdle { m.edit(m.state.foods[0]) }; tap("Save"); rule.waitForIdle(); until { m.state.foods.size == 1 }; assertEquals(midnight, m.state.foods[0].at); assertEquals(midnight, m.lastAte)
+        // Days filled in later get no made-up time.
+        rule.runOnIdle { m.showDay(java.time.LocalDate.now().minusDays(1)); m.open(Food("Soup", "1 cup", Macros(100.0), source = "x")) }; tap("Add to diary"); until { m.state.foods.singleOrNull()?.name == "Soup" }; assertNull(m.state.foods[0].at)
+        rule.runOnIdle { m.showDay(java.time.LocalDate.now()) }
+        m.now = { midnight + 3_600_000 }; rule.runOnIdle { m.startFast(m.fastFromMeal!!) }; until { m.fast != null }; assertEquals(midnight, m.fast!!.start); assertNull(m.fastFromMeal)
+    }
+
+    @Test fun workouts() {
+        val m = ready(); val t = m.training
+        val noon = java.time.LocalDate.now().atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(); var clock = noon; m.now = { clock }
+        rule.runOnIdle { m.go(Tab.ROUTINES) }; waitFor("Push day"); shot("38-routines")
+        tap("Make my own routine"); rule.onNodeWithText("Name").performTextInput("My lift"); rule.onNodeWithText("Exercise").performTextInput("Deadlift"); rule.onNodeWithText("Sets").performScrollTo().performTextReplacement("2"); shot("39-editor"); tap("Save"); waitFor("My lift")
+        assertEquals(listOf(Move("Deadlift", 2)), t.routines[0].moves)
+        rule.runOnIdle { t.plan(t.routines[0], java.time.LocalDate.now().dayOfWeek.value); t.start(t.routines[0]) }; waitFor("Set 1 of 2")
+        rule.onNodeWithText("Weight").performTextInput("200"); shot("40-workout"); tap("Set done"); waitFor("Skip the rest"); shot("41-rest")
+        assertEquals(200 * LB, t.active!!.sets[0].weight, 0.01); assertEquals(t.active, Prefs(RuntimeEnvironment.getApplication()).workout)
+        clock += 61_000; waitFor("Set 2 of 2"); rule.onNodeWithText("Last time: 10 reps with 200 lb").assertExists(); tap("Set done"); waitFor("All done")
+        clock += 5 * 60_000; tap("Log workout"); until { m.state.exercises.size == 1 }
+        m.state.exercises[0].let { assertEquals("My lift", it.name); assertEquals(6.0, it.minutes, 0.1); assertEquals(noon, it.at); assertEquals(Exercise.WEIGHTS.burned(it.minutes, 90.0), it.kcal, 0.1) }
+        assertNull(t.active); assertEquals(2, Store(RuntimeEnvironment.getApplication()).workouts().single().sets.size)
+        // A workout that was left open doesn't count the whole night.
+        rule.runOnIdle { t.start(Workouts.starters[0]); t.doneSet(10, 0.0); clock += 9 * 3_600_000L; assertEquals(10.0, t.minutes(t.active!!), 0.1); t.drop() }
+    }
+
+    @Test fun watchAndScale() {
+        val m = ready(); val today = java.time.LocalDate.now(); val zone = java.time.ZoneId.systemDefault()
+        fun ms(d: java.time.LocalDate, h: Int, min: Int = 0) = d.atTime(h, min).atZone(zone).toInstant().toEpochMilli()
+        val yesterday = today.minusDays(1)
+        val run = WatchWorkout("a", ms(today, 7), ms(today, 7, 30), "Morning run", Exercise.RUN, 310.0)
+        var news = HealthNews(listOf(run, run.copy(id = "b", kcal = null, start = run.start + 60_000), WatchWorkout("c", ms(today, 9), ms(today, 9, 40), "Weight training", Exercise.WEIGHTS, 150.0), WatchWorkout("d", ms(today, 18), ms(today, 18, 31), "Walking", Exercise.WALK, null)),
+            listOf(ScaleWeight(ms(yesterday, 7), 89.0), ScaleWeight(ms(yesterday, 8), 88.6), ScaleWeight(ms(today, 6), 70.0)), 8412)
+        m.health = object : HealthLink { override val status = HealthLink.Status.READY; override suspend fun allowed() = HealthConnect.PERMISSIONS; override suspend fun read(from: java.time.Instant) = news }
+        // One was done with the app's own timer, and one typed in by hand.
+        Store(RuntimeEnvironment.getApplication()).let { it.saveExercise(today, "Push day", 38.0, 120.0, ms(today, 9, 1)); it.saveExercise(today, "Walking", 30.0, 100.0) }
+        rule.runOnIdle { m.healthAnswered(HealthConnect.PERMISSIONS) }; until { m.state.exercises.size == 3 && m.steps == 8412L }
+        val got = m.state.exercises.associateBy { it.name }; assertEquals(310.0, got.getValue("Morning run").kcal, 0.01); assertEquals(150.0, got.getValue("Push day").kcal, 0.01); assertEquals("d", got.getValue("Walking").source)
+        // The weight typed in today stays, and yesterday's last weigh-in is added.
+        until { m.weights.size == 2 }; assertEquals(listOf(88.6, 90.0), m.weights.map { it.kg }); assertEquals(90.0, m.profile!!.weightKg, 0.01)
+        rule.runOnIdle { m.go(Tab.EXERCISE) }; waitFor("8,412 steps"); shot("42-exercise"); rule.onNodeWithText("Read now").performScrollTo(); shot("43-devices")
+        // Reading again adds nothing, and what was deleted stays gone.
+        rule.runOnIdle { m.deleteExercise(m.state.exercises.first { it.name == "Morning run" }); m.deleteWeight(m.weights[0]) }; until { m.state.exercises.size == 2 && m.weights.size == 1 }
+        news = news.copy(steps = 9000); rule.runOnIdle { m.syncHealth() }; until { m.steps == 9000L }; rule.waitForIdle(); assertEquals(2, m.state.exercises.size); assertEquals(1, m.weights.size)
+        rule.runOnIdle { m.showHealthUse = true }; waitFor("never writes")
     }
 
     @Test fun fasting() {
@@ -454,6 +549,7 @@ class AppTest {
             db.execSQL("INSERT INTO food VALUES(1,${today.toEpochDay()},'Old toast','1 slice',1,80,15,1,3,'USDA')"); db.version = 1
         }
         val store = Store(app)
+        store.saveExercise(today, "Walk", 10.0, 50.0, 5L, "x"); assertEquals(5L, store.exercises(today, today).single().at); assertNull(store.foods(today).single().at)
         assertEquals("Old toast" to null, store.foods(today).single().let { it.name to it.meal })
         store.saveFood(today, Food("New", "1", Macros(1.0), source = "x"), meal = Meal.LUNCH); assertEquals(Meal.LUNCH, store.foods(today).last().meal)
         store.saveFood(today, Food("New 2", "1", Macros(1.0), source = "x"), store.foods(today).last().id); assertEquals(Meal.LUNCH, store.foods(today).last().meal)

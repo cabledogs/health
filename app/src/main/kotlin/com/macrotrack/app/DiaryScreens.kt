@@ -74,18 +74,20 @@ fun TodayScreen(m: AppModel) = Column(Modifier.fillMaxSize()) {
             TextButton({ m.openAdd(m.meal) }) { Text("Open") }
         }
         val meals = Meal.entries.map { it to m.state.foods.filter { f -> f.meal == it } }
-        meals.forEach { (meal, foods) -> MealCard(m, meal.label, foods) { m.openAdd(meal) } }
-        m.state.foods.filter { it.meal == null }.ifEmpty { null }?.let { MealCard(m, "Other", it, null) }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        meals.forEach { (meal, foods) -> MealCard(m, meal.label, foods, m.planner.planned(m.day, meal)) { m.openAdd(meal) } }
+        m.state.foods.filter { it.meal == null }.ifEmpty { null }?.let { MealCard(m, "Other", it, emptyList(), null) }
+        val times = m.state.foods.filter { it.total.kcal >= 10 }.mapNotNull { it.at }
+        if (times.size > 1 && times.max() - times.min() >= 60_000) Muted("Ate from ${clock(times.min())} to ${clock(times.max())}, a window of ${span((times.max() - times.min()) / 3_600_000.0)}")
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val lb = m.weights.lastOrNull { it.day <= m.day }
-            Tile("Exercise", "${m.state.burned.roundToInt()} cal", "Goal ${m.burnGoal} cal", Icons.AutoMirrored.Filled.DirectionsRun, Modifier.weight(1f)) { m.go(Tab.EXERCISE) }
+            Tile("Exercise", "${m.state.burned.roundToInt()} cal", m.training.active?.let { "Workout going on" } ?: m.training.today(m.day.dayOfWeek.value).firstOrNull { r -> m.state.exercises.none { it.name == r.name } }?.let { "Planned: ${it.name}" } ?: "Goal ${m.burnGoal} cal", Icons.AutoMirrored.Filled.DirectionsRun, Modifier.weight(1f).fillMaxHeight()) { m.go(Tab.EXERCISE) }
             Tile("Weight", lb?.let { weight(it.kg, m.metric) } ?: "Log it", when { lb == null -> "No weigh-ins yet"; lb.day == m.day -> dayName(lb.day); else -> "Last on ${lb.day.format(DateTimeFormatter.ofPattern("MMM d"))}" },
-                Icons.Default.MonitorWeight, Modifier.weight(1f)) { m.go(Tab.WEIGHT) }
+                Icons.Default.MonitorWeight, Modifier.weight(1f).fillMaxHeight()) { m.go(Tab.WEIGHT) }
         }
         Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val f = m.fast; val now = rememberNow(m, f != null)
             Tile("Fasting", if (f == null) "Start" else span(f.hours(now)), if (f == null) "${m.fastHours}:${24 - m.fastHours} plan" else if (now >= f.goalAt) "Goal reached" else "Until ${clock(f.goalAt)}", Icons.Default.Timer, Modifier.weight(1f).fillMaxHeight()) { m.go(Tab.FASTING) }
-            Tile("Meal planner", "Get ideas", "From what you have", Icons.Default.SoupKitchen, Modifier.weight(1f).fillMaxHeight()) { m.go(Tab.PLAN) }
+            Tile("Meal planner", if (m.planner.week?.meals.isNullOrEmpty()) "Plan" else "My plan", "Prep, groceries, recipes", Icons.Default.SoupKitchen, Modifier.weight(1f).fillMaxHeight()) { m.go(Tab.PLAN) }
         }
     }
 }
@@ -155,7 +157,7 @@ private fun MacroBar(label: String, value: Double, goal: Double, color: Color, m
 }
 
 @Composable
-private fun MealCard(m: AppModel, title: String, foods: List<FoodEntry>, onAdd: (() -> Unit)?) = Panel(vertical = 6) {
+private fun MealCard(m: AppModel, title: String, foods: List<FoodEntry>, planned: List<PlannedMeal>, onAdd: (() -> Unit)?) = Panel(vertical = 6) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         if (foods.isNotEmpty()) Text("${foods.sumOf { it.total.kcal }.roundToInt()} cal", fontWeight = FontWeight.Medium)
@@ -163,7 +165,14 @@ private fun MealCard(m: AppModel, title: String, foods: List<FoodEntry>, onAdd: 
     }
     foods.forEachIndexed { i, f ->
         if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        FoodRow(f.name, "${f.quantity.show()} × ${f.serving}", f.total, Modifier.clickable(onClickLabel = "Edit") { m.edit(f) }, macros = false)
+        FoodRow(f.name, (f.at?.let { clock(it) + ", " } ?: "") + "${f.quantity.show()} × ${f.serving}", f.total, Modifier.clickable(onClickLabel = "Edit") { m.edit(f) }, macros = false)
+    }
+    if (m.day <= LocalDate.now()) planned.forEach { p ->
+        if (foods.isNotEmpty()) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { Muted("Planned"); Text(p.idea.name); Muted("${p.total.kcal.roundToInt()} cal, ${p.total.protein.roundToInt()} g protein") }
+            TextButton({ m.planner.log(p) }) { Text("Log it") }
+        }
     }
 }
 
