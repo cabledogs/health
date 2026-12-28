@@ -310,6 +310,12 @@ class ServerTest {
         assertEquals(listOf("Crab cakes"), c.dishes("joes shack", "crab").map { it.name }); assertEquals(3, c.dishes("Joe's Shack", "").size); assertEquals(0, c.dishes("Joe's Shack", "pizza").size)
         assertEquals("$site/", menus.sources()["Joe's Shack"])
         menus.check(); c.addWebsite("JOE'S SHACK", "$site/"); assertEquals(1, google.requestCount); assertEquals(1, menus.state.places.size)
+        // Specials on the home page don't hide the menu behind a link.
+        val joes = pages.getValue("/")
+        pages["/"] = "<title>Trattoria</title><a href='/our-menu/'>Our Menu</a>" + page("Lasagna", "Gnocchi", "Tiramisu"); pages["/our-menu/"] = page("Bone-in ribeye", "Chicken parm", "Veal piccata")
+        google.enqueue(menuAnswer("Lasagna", "Gnocchi", "Tiramisu", "Bone-in ribeye", "Chicken parm", "Veal piccata"))
+        assertEquals(6, menus.follow("Trattoria", "$site/").second.size); google.takeRequest().body.readUtf8().let { assertTrue("Veal piccata" in it && "Lasagna" in it) }
+        pages["/"] = joes; menus.remove("Trattoria"); menus.check()
         // Failures say why and save nothing.
         pages["/empty"] = "<p>Hello</p>"
         for ((link, why) in listOf("$site/none" to "403", "$site/empty" to "no menu")) assertTrue(why in assertFailsWith<LookupException> { c.addWebsite("Other", link) }.message!!, link)

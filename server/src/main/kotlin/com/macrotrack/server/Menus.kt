@@ -361,7 +361,9 @@ class Menus(
             val seenText = RecipeReader.text(html); val listed = MenuReader.structured(html)
             // The list for search engines is the cleanest, unless only the page itself has the calories.
             fun calories(t: String) = Regex("""\d\s*(k?cal\b|calories)""", RegexOption.IGNORE_CASE).findAll(t).count()
-            val text = (if (listed.isEmpty() || calories(seenText) > 7 && calories(listed.joinToString("\n")) == 0) seenText else listed.joinToString("\n")).take(MAX_TEXT)
+            // The phone sends all of its pages at once.
+            val most = if (given == null) MAX_TEXT else MAX_TEXT * 3
+            val text = (if (listed.isEmpty() || calories(seenText) > 7 && calories(listed.joinToString("\n")) == 0) seenText else listed.joinToString("\n")).take(most)
             val found = (listed.isNotEmpty() || isMenu(text)) && texts.sumOf { it.length } < MAX_TEXT * 3
             if (found) {
                 texts += text
@@ -375,7 +377,8 @@ class Menus(
                     same || OTHER_SITES.none { site(l.url.host) == it } && (l.nutrition || l.url.encodedPath.endsWith(".pdf", true))
                 }.toList()
             val menus = links.filter { it.menu }
-            todo += links.filter { it.nutrition } + if (found) menus.filter { MEALS.containsMatchIn(it.label) || MEALS.containsMatchIn(it.url.encodedPath) } else menus
+            todo += links.filter { it.nutrition } + // A home page with a few specials isn't the menu, so its links to one still count.
+                if (found && (depth > 0 || d.url.encodedPath.contains("menu", true))) menus.filter { MEALS.containsMatchIn(it.label) || MEALS.containsMatchIn(it.url.encodedPath) } else menus
             // Some places only post pictures of their menu.
             if (!found && (depth > 0 || menus.all { it.page in seen })) for (attribute in listOf("data-src", "src"))
                 Regex("""<img\b[^>]*?\s$attribute\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE).findAll(html).mapNotNullTo(pictures) { d.url.resolve(it.groupValues[1].replace("&amp;", "&"))?.let(::secure) }
