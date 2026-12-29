@@ -10,6 +10,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -22,14 +23,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.macrotrack.core.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import okhttp3.Cache
+import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.File
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
@@ -121,15 +127,18 @@ private const val FACTS = """Array.from(document.querySelectorAll('script[type="
 // ---- Pictures ----
 
 private val pictures = object : LruCache<String, Bitmap>(24_000_000) { override fun sizeOf(key: String, value: Bitmap) = value.byteCount }
-private val pictureHttp by lazy { OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).build() }
+private var pictureHttp: OkHttpClient? = null
+/** Keeps pictures on the phone, so each is downloaded once. */
+@Synchronized private fun pictureHttp(cache: File) = pictureHttp ?: OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).cache(Cache(File(cache, "pictures"), 60_000_000)).build().also { pictureHttp = it }
 
-/** Nothing shows when the picture can't be had. */
+/** Null until it has loaded, and for good when it can't be had. */
 @Composable
-internal fun WebPicture(url: String) {
+private fun webPicture(url: String): Bitmap? {
+    val cache = LocalContext.current.cacheDir
     var picture by remember(url) { mutableStateOf(pictures.get(url)) }
     LaunchedEffect(url) {
         if (picture == null) picture = withContext(Dispatchers.IO) { runCatching {
-            pictureHttp.newCall(Request.Builder().url(url).build()).execute().use { r ->
+            pictureHttp(cache).newCall(Request.Builder().url(url).cacheControl(CacheControl.Builder().maxStale(90, TimeUnit.DAYS).build()).build()).execute().use { r ->
                 if (!r.isSuccessful) return@use null
                 val source = r.body!!.source(); if (source.request(12_000_001)) return@use null
                 val bytes = source.readByteArray()
@@ -139,5 +148,25 @@ internal fun WebPicture(url: String) {
             }
         }.getOrNull() }?.also { pictures.put(url, it) }
     }
-    picture?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop) }
+    return picture
+}
+
+@Composable
+private fun picture(i: PlanIdea): Bitmap? { val url = if (i.page != null) i.page!!.image else BookPicture.of(i.name)?.image; return if (url != null) webPicture(url) else null }
+
+/** A small picture beside a recipe's name. Takes no room when there isn't one. */
+@Composable
+internal fun Thumb(i: PlanIdea, size: Int = 72) {
+    picture(i)?.let { Image(it.asImageBitmap(), null, Modifier.padding(end = 12.dp).size(size.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop) }
+}
+
+/** The same picture across the card of an opened recipe. */
+@Composable
+internal fun BigPicture(i: PlanIdea) {
+    val open = LocalUriHandler.current
+    picture(i)?.let {
+        Image(it.asImageBitmap(), null, Modifier.padding(top = 8.dp).fillMaxWidth().height(180.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop)
+        if (i.page == null) BookPicture.of(i.name)?.let { p -> Text("Photo of a similar dish: ${p.title}, ${p.site}", Modifier.fillMaxWidth().clickable(onClickLabel = "Open that recipe") { runCatching { open.openUri(p.link) } }.padding(vertical = 12.dp),
+            color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
+    }
 }

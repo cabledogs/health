@@ -31,12 +31,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlin.math.roundToInt
 
 @Composable
 fun App(m: AppModel) {
     val snack = remember { SnackbarHostState() }
-    LaunchedEffect(m.message) { m.message?.let { m.message = null; snack.showSnackbar(it, duration = SnackbarDuration.Long) } }
+    // Clearing the message mustn't restart this, or it would take the message off the screen again.
+    LaunchedEffect(m) { snapshotFlow { m.message }.filterNotNull().collectLatest { m.message = null; val long = it.length >= 50; snack.showSnackbar(it, withDismissAction = long, duration = if (long) SnackbarDuration.Long else SnackbarDuration.Short) } }
 
     when (val o = m.overlay) {
         is Overlay.Scan -> {
@@ -68,6 +71,7 @@ fun App(m: AppModel) {
             when {
                 m.overlay is Overlay.Review -> ReviewScreen(m)
                 m.overlay is Overlay.QuickReview -> QuickReviewScreen(m)
+                m.overlay is Overlay.Scanned -> ScannedScreen(m, m.overlay as Overlay.Scanned)
                 m.overlay is Overlay.Search -> SearchScreen(m)
                 m.overlay is Overlay.RecipeInput -> RecipeScreen(m)
                 m.overlay is Overlay.Add -> AddScreen(m)

@@ -69,6 +69,8 @@ sealed interface Overlay {
     data object Combo : Overlay
     data object RecipeInput : Overlay
     /** [editing] is the id of an entry already in the diary. */
+    /** What a barcode turned out to be. [food] is null when it couldn't be found, and [problem] says why the lookup itself failed. */
+    data class Scanned(val code: String, val food: Food?, val problem: String? = null) : Overlay
     data class Review(val editing: Long? = null) : Overlay
     /** Checks the drafts before they become a quick add button. [old] is the name of the button being changed. */
     data class QuickReview(val old: String? = null) : Overlay
@@ -200,6 +202,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Meals still being worked out. The app stays usable meanwhile. */
     val asking = mutableStateListOf<Asking>()
     val brandChoices = mutableStateListOf<BrandChoice>()
+    internal var findBarcode: (String) -> Food? = { database.barcode(it) }
     internal var findProducts: (String) -> List<Food> = { database.search(it) }
     private val askJobs = HashMap<Asking, Job>()
     /** Replaced in tests. */
@@ -455,10 +458,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun onBarcode(code: String) {
         overlay = null
         run("Finding product") {
-            val f = withContext(Dispatchers.IO) { database.barcode(code) }
-            review(listOfNotNull(f), "That barcode isn't in the food databases. Take a photo of the label instead.")
+            overlay = try { Overlay.Scanned(code, withContext(Dispatchers.IO) { findBarcode(code) }) } catch (e: LookupException) { Overlay.Scanned(code, null, e.message) }
         }
     }
+
+    fun useScanned(f: Food) = review(listOf(f), "")
 
     /** A label the camera read by itself. */
     fun onLabel(r: LabelResult) { overlay = null; review(listOf(r.food()), "") }

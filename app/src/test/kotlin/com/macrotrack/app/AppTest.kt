@@ -272,6 +272,8 @@ class AppTest {
         shot("17-quick-edit")
         rule.onNodeWithText(name).performScrollTo().performClick()
         rule.onNodeWithText("Button name").performTextReplacement("Morning coffee")
+        // The last message sits over the bottom button for a few seconds.
+        rule.mainClock.advanceTimeBy(6000)
         rule.onNodeWithText("Save button").performScrollTo().performClick()
         until { m.quick.map { it.name } == listOf("Morning coffee", "Birthday cake") }
     }
@@ -442,6 +444,20 @@ class AppTest {
         rule.runOnIdle { m.keepIdea(p.web[0]) }; assertEquals(4.93, Prefs(RuntimeEnvironment.getApplication()).ideas[0].page!!.rating!!, 1e-9); web.shutdown()
         // A recipe opened on a website says whether it makes the cut.
         assertEquals("4.7", stars(4.79)); assertEquals("4.8", stars(4.8))
+    }
+
+    @Test fun messagesStay() {
+        val m = ready(); rule.runOnIdle { m.message = "Hello there" }; waitFor("Hello there")
+        rule.mainClock.advanceTimeBy(3000); rule.onNodeWithText("Hello there").assertExists()
+    }
+
+    @Test fun scannedBarcode() {
+        val m = ready(); val f = Food("Olé Xtreme Wellness tortilla", "1 tortilla (45 g)", Macros(50.0, 15.0, 2.0, 5.0), source = "Open Food Facts")
+        m.findBarcode = { if (it == "027331320522") f else if (it == "1") throw LookupException("Couldn't reach the food database. Check your connection.") else null }
+        rule.runOnIdle { m.onBarcode("099999999999") }; waitFor("Item not found"); rule.onNodeWithText("Barcode 099999999999").assertExists(); rule.onNodeWithText("Take a photo of the label").assertExists(); rule.onNodeWithText("Search by name").assertExists(); shot("47-barcode-missing")
+        rule.runOnIdle { m.onBarcode("1") }; waitFor("Couldn't look it up"); rule.onNodeWithText("Try again").assertExists()
+        rule.runOnIdle { m.onBarcode("027331320522") }; waitFor("Is this it?"); rule.onNodeWithText(f.name).assertExists(); assertTrue(m.drafts.isEmpty()); shot("48-barcode-found")
+        tap("Yes, use this"); until { m.overlay is Overlay.Review }; assertEquals(f.name, m.drafts.single().name)
     }
 
     @Test fun foodTimes() {

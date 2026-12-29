@@ -21,6 +21,11 @@ class WebRecipesTest {
         assertEquals(0.0, RecipeReader.parse(page("a", "5", 1, "chicken", kcal = 332, macros = none)).perServing!!.carbs); assertNull(RecipeReader.parse(page("a", "5", 1, "chicken", kcal = 500, macros = none)).perServing)
     }
 
+    @Test fun bookPictures() {
+        assertTrue(BookPicture.all.keys.all { n -> Cookbook.all.any { it.name == n } }); assertTrue(BookPicture.all.size >= 78)
+        assertTrue(BookPicture.all.values.all { it.link.startsWith("https://") && it.image.startsWith("https://") && it.site in WebRecipes.SITES })
+    }
+
     @Test fun search() {
         val pages = mapOf(
             "good" to page("Creamy Bacon Chicken", "4.93", 285, "1 lb chicken", "4 strips bacon", "1 cup heavy cream"), "few" to page("Bacon Chicken Bites", "5", 2, "1 lb chicken", "bacon"),

@@ -71,6 +71,7 @@ private fun IdeaCard(m: AppModel, i: PlanIdea, budget: Macros?) = key(i.name) {
     if (adding) AddToPlan(m, i, null) { adding = false }
     Panel {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Thumb(i)
             Column(Modifier.weight(1f)) {
                 Text(i.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 val t = i.total

@@ -461,3 +461,20 @@ private fun WeightChart(points: List<WeightEntry>, goalKg: Double?, metric: Bool
         drawCircle(c.surface, 7.dp.toPx(), at); drawCircle(c.primary, 5.dp.toPx(), at)
     }
 }
+
+/** Shows what a barcode was read as before anything is added. */
+@Composable
+internal fun ScannedScreen(m: AppModel, s: Overlay.Scanned) = Page(when { s.food != null -> "Is this it?"; s.problem != null -> "Couldn't look it up"; else -> "Item not found" }) {
+    TextButton({ m.overlay = Overlay.Add }, contentPadding = PaddingValues(0.dp)) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null); Text("Add food") }
+    s.food?.let { f -> Panel {
+        Text(f.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Text(f.perServing.inWords()); Muted("Per ${f.serving}")
+    } } ?: Text(s.problem ?: "This barcode isn't in the food databases, or they have no nutrition for it. A photo of the nutrition label works too.")
+    Muted("Barcode ${s.code}")
+    val wide = Modifier.fillMaxWidth()
+    if (s.food != null) Button({ m.useScanned(s.food) }, wide) { Text("Yes, use this") }
+    else if (s.problem != null) Button({ m.onBarcode(s.code) }, wide) { Text("Try again") }
+    else Button({ m.overlay = Overlay.Scan(ScanMode.PHOTO) }, wide) { Text("Take a photo of the label") }
+    OutlinedButton({ m.overlay = Overlay.Scan(ScanMode.BARCODE) }, wide) { Text("Scan again") }
+    if (s.food == null) OutlinedButton({ m.openSearch() }, wide) { Text("Search by name") }
+}

@@ -29,7 +29,7 @@ import kotlin.math.roundToInt
 
 private fun dayLabel(d: LocalDate) = when (d) { LocalDate.now() -> "Today"; LocalDate.now().plusDays(1) -> "Tomorrow"; else -> d.format(DateTimeFormatter.ofPattern("EEEE, MMM d")) }
 private fun short(d: Long) = LocalDate.ofEpochDay(d).format(DateTimeFormatter.ofPattern("EEE"))
-private fun Macros.inWords() = "${kcal.roundToInt()} cal, ${protein.roundToInt()} g protein, ${carbs.roundToInt()} g carbs, ${fat.roundToInt()} g fat"
+internal fun Macros.inWords() = "${kcal.roundToInt()} cal, ${protein.roundToInt()} g protein, ${carbs.roundToInt()} g carbs, ${fat.roundToInt()} g fat"
 
 /** The parts of the meal planner. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -123,6 +123,7 @@ private fun PlannedRow(m: AppModel, x: PlannedMeal) = key(x.day, x.meal, x.idea.
     var open by rememberSaveable { mutableStateOf(false) }
     Column {
         Row(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Hide recipe" else "Show recipe") { open = !open }, verticalAlignment = Alignment.CenterVertically) {
+            if (!open) Thumb(x.idea, 56)
             Column(Modifier.weight(1f)) {
                 Muted(Cookbook.MEALS[x.meal]); Text(x.idea.name, fontWeight = FontWeight.Medium)
                 Muted("${x.total.kcal.roundToInt()} cal, ${x.total.protein.roundToInt()} g protein" + if (x.servings == 1.0) "" else ", ${x.servings.show2()} × the recipe")
@@ -134,6 +135,7 @@ private fun PlannedRow(m: AppModel, x: PlannedMeal) = key(x.day, x.meal, x.idea.
             }
         }
         if (open) {
+            BigPicture(x.idea)
             RecipeBody(x.idea, x.servings)
             if (!x.logged) TextButton({ m.planner.remove(x) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Take it off the plan") }
         }
@@ -184,6 +186,7 @@ private fun BatchPanel(m: AppModel, w: WeekPlan, day: Long, b: Batch) = key(b.ke
     Panel(vertical = 8) {
         Row(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Hide" else "Show how") { open = !open }, verticalAlignment = Alignment.CenterVertically) {
             Checkbox(done, { m.planner.tick(tick) })
+            Thumb(b.idea, 56)
             Column(Modifier.weight(1f)) {
                 Text(b.idea.name, fontWeight = FontWeight.Medium, textDecoration = if (done) TextDecoration.LineThrough else null)
                 val n = b.meals.size * w.people
@@ -278,8 +281,9 @@ private fun RecipeCard(m: AppModel, i: PlanIdea, r: BookRecipe?) = key(i.page?.l
     var adding by remember { mutableStateOf(false) }
     val kept = m.keptIdeas.any { it.name == i.name }
     Panel {
-        i.page?.image?.let { WebPicture(it) }
+        if (open) BigPicture(i)
         Row(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Hide recipe" else "Show recipe") { open = !open }, verticalAlignment = Alignment.CenterVertically) {
+            if (!open) Thumb(i)
             Column(Modifier.weight(1f)) {
                 Text(i.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 i.page?.let { Stars(it) }
