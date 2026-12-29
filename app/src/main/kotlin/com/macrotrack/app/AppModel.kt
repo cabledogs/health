@@ -21,6 +21,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -432,16 +433,21 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         // A pasted recipe can mention a link, so only short text counts as sharing one.
         val page = link != null && input.length < link.length + 200
         run(if (page) "Opening the recipe" else "Working out the recipe") {
-            val recipe = if (page) withContext(Dispatchers.IO) { RecipeReader.fetch(http, link!!) } else null
-            recipe?.published()?.let { return@run review(listOf(it), "") }
+            workOut(if (page) withContext(Dispatchers.IO) { RecipeReader.fetch(http, link!!) } else null, input)
+        }
+    }
+
+    /** Takes the page's own nutrition, or has the server estimate it. */
+    fun useRecipe(r: Recipe) = run("Working out the recipe") { workOut(r, "") }
+    private suspend fun workOut(recipe: Recipe?, input: String) {
+            recipe?.published()?.let { return review(listOf(it), "") }
             if (recipe != null) busy = "Working out the recipe"
             if (!hasServer) {
                 message = if (recipe != null) "That page doesn't list its nutrition. Sign in to your home server under Goals to have it worked out." else "Sign in to your home server under Goals to work out a pasted recipe."
-                return@run
+                return
             }
             try { review(withContext(Dispatchers.IO) { server.recipe((recipe?.asText() ?: input).take(RecipeReader.MAX_TEXT)) }, "I couldn't find a recipe there. Copy its ingredients and paste them instead.") }
             catch (e: ServerDownException) { message = "Your server didn't answer, so the recipe couldn't be worked out." }
-        }
     }
 
     fun onShared(text: String) { tab = Tab.TODAY; overlay = Overlay.RecipeInput; addRecipe(text) }
@@ -515,7 +521,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     internal fun logPlanned(p: PlannedMeal, saved: (Long) -> Unit) {
         val on = LocalDate.ofEpochDay(p.day)
         if (on.isAfter(LocalDate.now())) { message = "That meal is planned for later."; return }
-        val f = Food(p.idea.name, "1 serving", p.idea.total, p.servings, "Meal plan, from USDA's numbers")
+        val f = Food(p.idea.name, "1 serving", p.idea.total, p.servings, p.idea.page?.let { "Recipe from ${it.site}" } ?: "Meal plan, from USDA's numbers")
         viewModelScope.launch {
             val id = withContext(Dispatchers.IO) { diary.saveFood(on, f, meal = Meal.entries[p.meal]) }
             saved(id); forgetAdded(); added = Added(on, listOf(f), listOf(id)); ate(on, listOf(f))
@@ -770,6 +776,37 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             } catch (e: ServerDownException) { message = "Your server didn't answer. Try again shortly." }
         }
     }
+
+    // ---- Recipes on the web ----
+
+    /** Replaced in tests. */
+    internal var webRecipes = WebRecipes(http)
+    private var webJob: Job? = null
+    fun searchRecipes() {
+        val p = planner; val text = p.text.trim().ifEmpty { p.cuisine?.let { "" } ?: p.meal?.let { Cookbook.MEALS[it].lowercase() } ?: "" }
+        if (text.isEmpty() && p.cuisine == null) { message = "Type what you'd like first, such as chicken or soup."; return }
+        val diet = profile?.diet ?: Diet.BALANCED
+        // Meals are only a word to search for. Recipes seldom mention them.
+        val typed = p.text.isNotBlank()
+        webJob?.cancel(); p.web = emptyList(); p.webNote = null; p.webBusy = true
+        webJob = viewModelScope.launch {
+            val mine = coroutineContext[Job]
+            try {
+                val r = withContext(Dispatchers.IO) { runInterruptible { webRecipes.search(if (typed) text else "", diet, p.avoided, if (typed) p.cuisine else p.cuisine ?: text, p.quick) { l -> viewModelScope.launch { if (webJob === mine && p.webBusy) p.web = l } } } }
+                p.web = r.recipes
+                p.webNote = when {
+                    r.missing.size == WebRecipes.SITES.size -> "The recipe sites didn't answer. Check your connection."
+                    r.recipes.isEmpty() -> "Nothing rated ${WebRecipes.GOOD} or higher fits. Try fewer words, or search Google below."
+                    r.missing.isNotEmpty() -> "${r.missing.joinToString()} didn't answer."
+                    else -> null
+                }
+                p.webBusy = false
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { p.webBusy = false; p.webNote = "The search didn't work. Try again." }
+        }
+    }
+    /** A website opened in the app to pick a recipe from. */
+    var recipeSite by mutableStateOf<String?>(null)
 
     /** Opens the dish for checking before it's logged. */
     fun cookIdea(i: PlanIdea) { meal = planMeal ?: mealNow; review(i.foods, "") }

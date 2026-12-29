@@ -143,7 +143,12 @@ private fun PlannedRow(m: AppModel, x: PlannedMeal) = key(x.day, x.meal, x.idea.
 /** Ingredients and steps. [times] sizes the amounts. */
 @Composable
 internal fun RecipeBody(i: PlanIdea, times: Double = 1.0) = Column(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
-    if (i.items.isNotEmpty()) {
+    if (i.page != null) {
+        val context = LocalContext.current
+        Text("The whole recipe" + (i.page!!.makes?.let { ", makes ${it.show2()}" } ?: ""), fontWeight = FontWeight.Medium)
+        Column { i.page!!.ingredients.forEach { Text(it) } }
+        OutlinedButton({ runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(i.page!!.link))) } }) { Text("Directions at ${i.page!!.site}") }
+    } else if (i.items.isNotEmpty()) {
         Column { i.items.forEach { x -> Text("${(x.quantity * times).show2()} ${x.unit?.let { "$it " }.orEmpty()}${x.food}") } }
         Muted("For one person. Meat, rice and pasta are weighed cooked.")
     } else i.foods.forEach { f -> Text("${(f.quantity * times).show2()} × ${f.serving} ${f.name}") }
@@ -188,10 +193,12 @@ private fun BatchPanel(m: AppModel, w: WeekPlan, day: Long, b: Batch) = key(b.ke
             Icon(if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
         }
         if (open) Column(Modifier.padding(start = 12.dp, bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
-            Text("For all of it", fontWeight = FontWeight.Medium)
-            Column { b.ingredients(w.people).forEach { Text("${it.name}: ${it.amount}") } }
-            Steps(b.idea)
-            Muted("Divide it evenly into the containers. " + if (!b.lasts(day)) "This one doesn't keep, so make it fresh each day." else if (b.meals[0].freezes) "Keeps ${b.meals[0].keeps} days in the fridge, or freeze some." else "Keeps ${b.meals[0].keeps} days in the fridge. Doesn't freeze well.")
+            if (b.idea.page != null) RecipeBody(b.idea) else {
+                Text("For all of it", fontWeight = FontWeight.Medium)
+                Column { b.ingredients(w.people).forEach { Text("${it.name}: ${it.amount}") } }
+                Steps(b.idea)
+            }
+            Muted("Divide it evenly into the containers. " + if (Cookbook.all.none { it.name == b.idea.name }) "Most cooked dishes keep 3 to 4 days in the fridge." else if (!b.lasts(day)) "This one doesn't keep, so make it fresh each day." else if (b.meals[0].freezes) "Keeps ${b.meals[0].keeps} days in the fridge, or freeze some." else "Keeps ${b.meals[0].keeps} days in the fridge. Doesn't freeze well.")
         }
     }
 }
@@ -238,34 +245,46 @@ private fun Tick(name: String, amount: String, done: Boolean, onTick: () -> Unit
 private fun ColumnScope.RecipesPage(m: AppModel) {
     val p = m.planner
     var shown by rememberSaveable(p.text, p.meal, p.cuisine, p.quick) { mutableIntStateOf(12) }
-    OutlinedTextField(p.text, { p.text = it; p.fresh = emptyList() }, Modifier.fillMaxWidth(), label = { Text("Search recipes") }, placeholder = { Text("Chicken, tacos, soup") }, singleLine = true, leadingIcon = { Icon(Icons.Default.Search, null) })
+    OutlinedTextField(p.text, { p.text = it; p.fresh = emptyList() }, Modifier.fillMaxWidth(), label = { Text("Search recipes") }, placeholder = { Text("Chicken, tacos, soup") }, singleLine = true, leadingIcon = { Icon(Icons.Default.Search, null) }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions { m.searchRecipes() })
     @Composable fun row(content: @Composable RowScope.() -> Unit) = Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), content = content)
     row { Cookbook.MEALS.forEachIndexed { i, n -> FilterChip(p.meal == i, { p.meal = if (p.meal == i) null else i }, { Text(n) }) }; FilterChip(p.quick, { p.quick = !p.quick }, { Text("20 min or less") }) }
     row { Cookbook.cuisines.forEach { c -> FilterChip(p.cuisine == c, { p.cuisine = if (p.cuisine == c) null else c }, { Text(c) }) } }
     val found = remember(p.text, p.meal, p.cuisine, p.quick, p.avoided, m.profile?.diet) { p.found() }
     val diet = m.profile?.diet ?: Diet.BALANCED
     if (diet != Diet.BALANCED || !p.avoided.isEmpty) Muted("Showing recipes" + (if (diet == Diet.BALANCED) "" else " for your ${diet.label} diet") + (if (p.avoided.isEmpty) "" else " without ${p.avoided.inWords()}") + ".")
+    Button(m::searchRecipes, Modifier.fillMaxWidth(), enabled = !p.webBusy) { Text(if (p.webBusy) "Searching the web" else "Search the web for 4.8 stars and up") }
+    if (p.webBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    Muted("Or look on these yourself. Open a recipe there and its rating and macros show at the top.")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { RecipeSites.forEach { (name, link) -> OutlinedButton({ m.recipeSite = link(p.text.trim().ifEmpty { p.cuisine ?: "dinner" }) }, Modifier.weight(1f)) { Text(name) } } }
+    if (p.web.isNotEmpty()) {
+        var webShown by remember(p.webBusy) { mutableIntStateOf(8) }
+        Heading("Rated 4.8 or higher"); p.web.take(webShown).forEach { RecipeCard(m, it, null) }
+        if (p.web.size > webShown) OutlinedButton({ webShown += 8 }, Modifier.fillMaxWidth()) { Text("Show more from the web") }
+    }
+    p.webNote?.let { Muted(it) }
     if (m.canPlan) OutlinedButton(m::findRecipes, Modifier.fillMaxWidth()) { Text(if (p.text.isBlank()) "Think up something new" else "Think up \"${p.text.trim().take(30)}\"") }
     if (p.fresh.isNotEmpty()) { Heading("New ideas"); p.fresh.forEach { RecipeCard(m, it, null) } }
     val saved = m.keptIdeas.filter { k -> p.fresh.none { it.name == k.name } && p.text.lowercase().trim() in k.name.lowercase() }
-    if (saved.isNotEmpty() && p.meal == null && p.cuisine == null && !p.quick) { Heading("Saved"); saved.forEach { RecipeCard(m, it, Cookbook.all.firstOrNull { r -> r.name == it.name }) } }
-    Heading("${found.size} ${if (found.size == 1) "recipe" else "recipes"}")
+    if (saved.isNotEmpty() && p.meal == null && p.cuisine == null && !p.quick) { Heading("Saved"); saved.forEach { RecipeCard(m, it, Cookbook.all.firstOrNull { r -> r.name == it.name }.takeIf { _ -> it.page == null }) } }
+    Heading("${found.size} built-in ${if (found.size == 1) "recipe" else "recipes"}")
     if (found.isEmpty()) Muted("None match. Try fewer words or filters" + if (m.canPlan) ", or have your server think something up." else ".")
     found.take(shown).forEach { r -> RecipeCard(m, r.idea, r) }
     if (found.size > shown) OutlinedButton({ shown += 20 }, Modifier.fillMaxWidth()) { Text("Show more") }
-    Muted("Found one online? Tap + on Today, choose Recipe and paste its link to get its nutrition.")
 }
 
 @Composable
-private fun RecipeCard(m: AppModel, i: PlanIdea, r: BookRecipe?) = key(i.name) {
+private fun RecipeCard(m: AppModel, i: PlanIdea, r: BookRecipe?) = key(i.page?.link ?: i.name) {
     var open by rememberSaveable { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     val kept = m.keptIdeas.any { it.name == i.name }
     Panel {
+        i.page?.image?.let { WebPicture(it) }
         Row(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Hide recipe" else "Show recipe") { open = !open }, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(i.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                i.page?.let { Stars(it) }
                 Text(i.total.inWords())
+                i.page?.let { p -> Muted(listOfNotNull(p.site, p.minutes?.let { "$it min" }, "${p.ingredients.size} ingredients").joinToString()) }
                 if (r != null) Muted("${r.minutes} min, ${r.cuisine}" + if (r.keeps >= 3) ", good for meal prep" else "")
             }
             IconButton({ m.keepIdea(i) }) { Icon(if (kept) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, if (kept) "Remove ${i.name} from saved" else "Save ${i.name}", tint = MaterialTheme.colorScheme.primary) }

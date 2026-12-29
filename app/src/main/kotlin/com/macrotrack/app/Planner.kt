@@ -77,7 +77,7 @@ class Planner(private val m: AppModel, private val prefs: Prefs) {
     fun shareText(): String {
         val w = week ?: return ""
         val left = w.groceries.filter { it.key !in w.ticked && !has(it) }.groupBy { it.aisle }
-        return (left.map { (aisle, l) -> aisle + "\n" + l.joinToString("\n") { "- ${it.name}: ${it.amount}" } } + listOfNotNull(w.extras.filter { "extra/$it" !in w.ticked }.ifEmpty { null }?.let { "Also\n" + it.joinToString("\n") { x -> "- $x" } })).joinToString("\n\n")
+        return (left.map { (aisle, l) -> aisle + "\n" + l.joinToString("\n") { if (it.amount.isEmpty()) "- ${it.name}" else "- ${it.name}: ${it.amount}" } } + listOfNotNull(w.extras.filter { "extra/$it" !in w.ticked }.ifEmpty { null }?.let { "Also\n" + it.joinToString("\n") { x -> "- $x" } })).joinToString("\n\n")
     }
 
     // ---- Recipes ----
@@ -88,6 +88,11 @@ class Planner(private val m: AppModel, private val prefs: Prefs) {
     var quick by mutableStateOf(false)
     /** What the AI came up with for this search. */
     var fresh by mutableStateOf(emptyList<PlanIdea>()); internal set
+
+    /** Recipes from the web for this search, all rated 4.8 or higher. */
+    var web by mutableStateOf(emptyList<PlanIdea>()); internal set
+    var webBusy by mutableStateOf(false); internal set
+    var webNote by mutableStateOf<String?>(null); internal set
 
     fun found() = Cookbook.find(text, diet, avoided, meal, cuisine, quick)
 }

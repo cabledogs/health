@@ -23,7 +23,7 @@ import kotlin.random.Random
     fun total(day: Long) = on(day).fold(Macros()) { a, m -> a + m.total }
     /** What's cooked together, by the day it's cooked. */
     val batches: Map<Long, List<Batch>> get() = meals.groupBy { it.batch to it.idea.name }.values.map(::Batch).sortedBy { it.first }.groupBy { b -> meals.filter { it.batch == b.meals[0].batch }.minOf { it.day } }
-    val groceries get() = Groceries.list(meals.flatMap { it.items }, people)
+    val groceries get() = Groceries.of(meals, people)
 }
 
 /** One dish cooked for several days. */
@@ -33,7 +33,7 @@ class Batch(val meals: List<PlannedMeal>) {
     val key = "${meals[0].batch}/${idea.name}"
     /** Whether the last helping is still good when cooked on [day]. */
     fun lasts(day: Long) = last - day <= meals[0].keeps
-    fun ingredients(people: Int) = Groceries.list(meals.flatMap { it.items }, people)
+    fun ingredients(people: Int) = Groceries.of(meals, people)
 }
 
 /** Picks dishes from the cookbook and sizes them so that each day comes close to its target. */
@@ -157,6 +157,16 @@ object Groceries {
 
     private fun cups(q: Double, unit: String?): Double? = when (unit) { "cup" -> q; "tablespoon" -> q / 16; "teaspoon" -> q / 48; else -> null }
     private fun oz(q: Double, unit: String?): Double? = when (unit) { "oz" -> q; "g" -> q / 28.35; "pound" -> q * 16; else -> null }
+
+    /** Recipes from the web are bought for as they're written, whole, under their own name. */
+    fun of(meals: List<PlannedMeal>, people: Int): List<Grocery> {
+        val (web, own) = meals.partition { it.idea.page?.ingredients?.isNotEmpty() == true }
+        return list(own.flatMap { it.items }, people) + web.groupBy { it.idea.page!!.link }.values.flatMap { l ->
+            val page = l[0].idea.page!!; val times = page.makes?.let { up(l.sumOf { it.servings } * people / it) } ?: 1
+            val title = l[0].idea.name + (page.makes?.let { ", makes ${Numbers.trim(it)}" } ?: "") + if (times > 1) ", needed $times times" else ""
+            page.ingredients.distinct().map { Grocery(it, "", title) }
+        }
+    }
 
     /** Only the servings of one person are in [items]. */
     fun list(items: List<SpokenItem>, people: Int = 1): List<Grocery> {

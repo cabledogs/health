@@ -123,7 +123,7 @@ photos included, to improve its products. `DAILY_LIMIT` caps requests per day. T
 **Web search.** Google appears to leave web search out of the free API tier for this model. Without billing, photos and spoken meals still work,
 restaurants work as described under [Restaurant menus](#restaurant-menus), and the "Search the web" buttons show an error.
 
-**Recipes.** The phone opens recipe links itself and uses the nutrition the page publishes. Pasted recipes, and pages without nutrition,
+**Recipes.** The phone searches recipe sites itself and shows those rated 4.8 stars or higher. It also opens recipe links and uses the nutrition the page publishes. Pasted recipes, and pages without nutrition,
 come here to be estimated by Gemini; that doesn't use web search.
 
 **Is the key working?** This asks each model one small question and prints how long it took:

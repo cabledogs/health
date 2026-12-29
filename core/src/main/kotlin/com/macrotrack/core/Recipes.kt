@@ -7,7 +7,9 @@ import okhttp3.Request
 import java.io.IOException
 
 /** What a recipe page says about itself. [perServing] is only set when the page publishes calories and all three macros. */
-data class Recipe(val name: String, val servings: Double?, val ingredients: List<String>, val perServing: Macros?, val pageText: String) {
+data class Recipe(val name: String, val servings: Double?, val ingredients: List<String>, val perServing: Macros?, val pageText: String,
+    /** Stars out of 5, and how many people gave them. */
+    val rating: Double? = null, val ratings: Int = 0, val image: String? = null, val minutes: Int? = null) {
     /** The published nutrition as a food, or null when it has to be worked out from the ingredients. */
     fun published(): Food? = perServing?.let { m ->
         val off = kotlin.math.abs(m.impliedKcal - m.kcal) > maxOf(60.0, m.kcal * .25)
@@ -28,6 +30,7 @@ data class Recipe(val name: String, val servings: Double?, val ingredients: List
 
 /** Reads recipe pages. Most sites describe their recipes in schema.org's format, which needs no AI. */
 object RecipeReader {
+    internal const val AGENT = "Mozilla/5.0 (Linux; Android) MacroTrack"
     private const val MAX_BYTES = 6_000_000L
     private val json = Json { isLenient = true; ignoreUnknownKeys = true }
 
@@ -36,7 +39,7 @@ object RecipeReader {
 
     fun fetch(http: OkHttpClient, link: String): Recipe {
         val url = link.toHttpUrlOrNull()?.newBuilder()?.scheme("https")?.build() ?: throw LookupException("That link doesn't look right.")
-        val request = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Linux; Android) MacroTrack").header("Accept", "text/html").build()
+        val request = Request.Builder().url(url).header("User-Agent", AGENT).header("Accept", "text/html").build()
         try {
             http.newCall(request).execute().use { r ->
                 if (!r.isSuccessful) throw LookupException(if (r.code == 404 || r.code == 410) "That page doesn't exist any more." else "That site wouldn't open for the app. Copy the recipe and paste it here instead.")
@@ -59,7 +62,7 @@ object RecipeReader {
         val title = Regex("""<title[^>]*>(.*?)</title>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).find(html)?.let { plain(it.groupValues[1]) }.orEmpty().ifBlank { "Recipe" }
         val r = found.firstOrNull { it.nutrition() != null } ?: found.maxByOrNull { strings(it["recipeIngredient"]).size }
         if (r != null) return Recipe(strings(r["name"]).firstOrNull() ?: title, servings(r["recipeYield"] ?: r["yield"]),
-            strings(r["recipeIngredient"] ?: r["ingredients"]), r.nutrition(), text.take(MAX_TEXT))
+            strings(r["recipeIngredient"] ?: r["ingredients"]), r.nutrition(), text.take(MAX_TEXT), r.rating(), r.ratings(), r.image(), r.minutes())
         // Older sites mark the same facts on the page itself.
         fun marked(name: String) = Regex("""<[^>]*itemprop\s*=\s*["']?$name\b[^>]*>([^<]*)""", RegexOption.IGNORE_CASE).findAll(html)
             .map { m -> plain(Regex("""\bcontent\s*=\s*"([^"]*)"""").find(m.value)?.groupValues?.get(1) ?: m.groupValues[1]) }.filter { it.isNotBlank() }.toList()
@@ -74,6 +77,13 @@ object RecipeReader {
         else -> emptyList()
     }
 
+    private fun JsonObject.stars() = this["aggregateRating"].let { if (it is JsonArray) it.firstOrNull() else it }.obj()
+    private fun JsonObject.rating(): Double? = stars()?.let { s -> amount(strings(s["ratingValue"]).firstOrNull())?.times(5 / (amount(strings(s["bestRating"]).firstOrNull())?.takeIf { it > 0 } ?: 5.0)) }?.takeIf { it in 0.1..5.0 }
+    private fun JsonObject.ratings() = stars()?.let { s -> amount(strings(s["ratingCount"]).firstOrNull() ?: strings(s["reviewCount"]).firstOrNull()) }?.toInt() ?: 0
+    private fun JsonObject.image(): String? = this["image"].let { if (it is JsonArray) it.firstOrNull() else it }.let { it.obj()?.get("url") ?: it }.let { strings(it).firstOrNull() }?.takeIf { it.startsWith("https://") }
+    /** Reads "PT1H30M". */
+    private fun JsonObject.minutes(): Int? = strings(this["totalTime"]).firstOrNull()?.let { Regex("""P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?.*""").matchEntire(it) }?.destructured?.let { (d, h, m) -> (d.toIntOrNull() ?: 0) * 1440 + (h.toIntOrNull() ?: 0) * 60 + (m.toIntOrNull() ?: 0) }?.takeIf { it > 0 }
+
     private fun JsonObject.nutrition(): Macros? {
         val n = this["nutrition"].let { if (it is JsonArray) it.firstOrNull() else it }.obj() ?: return null
         fun s(k: String) = strings(n[k]).firstOrNull()
@@ -83,7 +93,11 @@ object RecipeReader {
     /** Sites that don't know a value often publish 0 for all of them. */
     private fun macros(kcal: String?, carbs: String?, fat: String?, protein: String?): Macros? {
         val energy = amount(kcal)?.let { if (kcal!!.contains("kj", true) && !kcal.contains("cal", true)) it / 4.184 else it } ?: return null
-        val m = Macros(energy, amount(carbs) ?: return null, amount(fat) ?: return null, amount(protein) ?: return null)
+        val all = listOf(carbs, fat, protein).map(::amount)
+        if (all.count { it == null } > 1) return null
+        val m = Macros(energy, all[0] ?: 0.0, all[1] ?: 0.0, all[2] ?: 0.0)
+        // Some leave out what's zero. The calories show whether that's what happened.
+        if (null in all && kotlin.math.abs(m.impliedKcal - energy) > maxOf(15.0, energy * .1)) return null
         return m.takeIf { it.kcal > 0 && it.impliedKcal > 0 }
     }
 

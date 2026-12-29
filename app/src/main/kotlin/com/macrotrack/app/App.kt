@@ -85,6 +85,7 @@ fun App(m: AppModel) {
         }
     }
     if (m.showHealthUse) HealthUse(m)
+    m.recipeSite?.let { RecipeBrowser(m, it) }
     m.site?.let { SiteScreen(m, it) }
     m.busy?.let { label ->
         AlertDialog({}, confirmButton = { TextButton(m::cancel) { Text("Cancel") } }, text = {

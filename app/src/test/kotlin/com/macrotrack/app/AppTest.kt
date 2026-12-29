@@ -416,7 +416,7 @@ class AppTest {
         p.shareText().let { assertTrue("- Paper towels" in it && "- ${first.name}:" !in it) }
         val second = p.week!!.groceries[1]; rule.runOnIdle { m.changePantry(second.name) }; waitFor("You already have"); assertTrue("- ${second.name}:" !in p.shareText())
         // Recipes go into the plan, and Today logs what's planned in one tap.
-        tap("Recipes"); rule.onNodeWithText("Search recipes").performTextInput("turkey chili"); waitFor("1 recipe"); tap("Turkey chili"); waitFor("Add to plan"); shot("35-recipes"); tap("Add to plan"); rule.onNodeWithText("Add").performClick(); rule.waitForIdle()
+        tap("Recipes"); rule.onNodeWithText("Search recipes").performTextInput("turkey chili"); waitFor("1 built-in recipe"); tap("Turkey chili"); waitFor("Add to plan"); shot("35-recipes"); tap("Add to plan"); rule.onNodeWithText("Add").performClick(); rule.waitForIdle()
         assertEquals("Turkey chili", p.planned(today, Meal.DINNER).single().idea.name)
         rule.runOnIdle { m.go(Tab.TODAY) }; waitFor("Turkey chili"); rule.onNodeWithText("Turkey chili").performScrollTo(); shot("36-today-planned")
         val planned = p.planned(today, Meal.DINNER).single(); rule.runOnIdle { p.log(planned) }; until { m.state.foods.size == 1 }
@@ -427,6 +427,21 @@ class AppTest {
         // The AI can add to the cookbook.
         var asked: PlanRequest? = null; m.askPlan = { asked = it; listOf(PlanIdea("Noodle soup", listOf(Food("Noodles", "1 cup", Macros(400.0, 60.0, 8.0, 20.0), source = "USDA")))) }
         rule.runOnIdle { p.text = "noodle soup"; m.findRecipes() }; until { p.fresh.isNotEmpty() }; assertEquals("noodle soup", asked!!.wish); assertEquals(setOf(Avoid.SHELLFISH), asked!!.avoid.kinds)
+    }
+
+    @Test fun webRecipes() {
+        val m = ready(); val p = m.planner; val web = okhttp3.mockwebserver.MockWebServer()
+        val body = { n: String, stars: String -> """<script type="application/ld+json">{"@type":"Recipe","name":"$n","recipeYield":"4","totalTime":"PT30M","recipeIngredient":["1 lb chicken","4 strips bacon"],"nutrition":{"calories":"506","proteinContent":"30","carbohydrateContent":"4","fatContent":"41"},"aggregateRating":{"ratingValue":$stars,"ratingCount":285}}</script>""" }
+        web.dispatcher = object : okhttp3.mockwebserver.Dispatcher() { override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest) = okhttp3.mockwebserver.MockResponse().setBody(
+            if (request.path!!.startsWith("/wp-json")) """[{"link":"${web.url("/a")}"},{"link":"${web.url("/b")}"}]""" else if (request.path == "/a") body("Creamy Bacon Chicken", "4.93") else body("Dry Bacon Chicken", "4.3")) }
+        m.webRecipes = WebRecipes(okhttp3.OkHttpClient.Builder().addInterceptor { c -> c.proceed(c.request().let { it.newBuilder().url(it.url.newBuilder().scheme("http").build()).build() }) }.build(), mapOf("Salt & Lavender" to web.url("/").toString().trimEnd('/')))
+        rule.runOnIdle { m.go(Tab.PLAN); p.page = PlanPage.RECIPES; p.text = "bacon chicken" }; waitFor("Search the web for 4.8"); tap("Search the web for 4.8 stars and up"); until { !p.webBusy && p.web.isNotEmpty() }
+        assertEquals(listOf("Creamy Bacon Chicken"), p.web.map { it.name }); rule.onNodeWithText("Allrecipes").assertExists(); shot("44-web-recipes")
+        tap("Creamy Bacon Chicken"); waitFor("4 strips bacon"); rule.onNodeWithText("Directions at Salt & Lavender").assertExists(); shot("45-web-recipe-open")
+        rule.runOnIdle { p.add(p.web[0], java.time.LocalDate.now(), 2) }; rule.runOnIdle { p.page = PlanPage.GROCERIES }; waitFor("Creamy Bacon Chicken, makes 4"); shot("46-web-groceries"); assertTrue("- 1 lb chicken" in p.shareText().lines())
+        rule.runOnIdle { m.keepIdea(p.web[0]) }; assertEquals(4.93, Prefs(RuntimeEnvironment.getApplication()).ideas[0].page!!.rating!!, 1e-9); web.shutdown()
+        // A recipe opened on a website says whether it makes the cut.
+        assertEquals("4.7", stars(4.79)); assertEquals("4.8", stars(4.8))
     }
 
     @Test fun foodTimes() {

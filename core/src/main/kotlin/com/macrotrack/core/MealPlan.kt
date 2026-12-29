@@ -9,7 +9,7 @@ import kotlinx.serialization.json.*
     val avoid: Avoided = Avoided(), val wish: String = "")
 
 /** One serving of a dish. [buy] isn't among what they have, and [uncounted] has no nutrition on file. [items] are the plain ingredients, for shopping. */
-@Serializable data class PlanIdea(val name: String, val foods: List<Food>, val steps: List<String> = emptyList(), val buy: List<String> = emptyList(), val uncounted: List<String> = emptyList(), val items: List<SpokenItem> = emptyList()) {
+@Serializable data class PlanIdea(val name: String, val foods: List<Food>, val steps: List<String> = emptyList(), val buy: List<String> = emptyList(), val uncounted: List<String> = emptyList(), val items: List<SpokenItem> = emptyList(), val page: WebPage? = null) {
     val total get() = foods.fold(Macros()) { a, f -> a + f.total }
 }
 

@@ -57,7 +57,7 @@ fun SiteScreen(m: AppModel, site: SiteToOpen) {
     }
 }
 
-private suspend fun WebView.ask(script: String): String? = suspendCancellableCoroutine { c -> evaluateJavascript(script) { r -> c.resume(runCatching { Json.parseToJsonElement(r).jsonPrimitive.contentOrNull }.getOrNull()) } }
+internal suspend fun WebView.ask(script: String): String? = suspendCancellableCoroutine { c -> evaluateJavascript(script) { r -> c.resume(runCatching { Json.parseToJsonElement(r).jsonPrimitive.contentOrNull }.getOrNull()) } }
 
 /**
  * Collects this page and the menu pages of the same site that it links to, as the visitor's own browser sees them, and leaves them in window.macrotrack.

@@ -47,15 +47,18 @@ object Cookbook {
 
     val cuisines by lazy { all.map { it.cuisine }.distinct().sorted() }
 
-    fun allowed(r: BookRecipe, diet: Diet, avoid: Avoided): Boolean = !diet.forbids(r.foodNames) && !avoid.forbids(r.foodNames) && r.idea.total.let { t ->
+    fun allowed(r: BookRecipe, diet: Diet, avoid: Avoided) = allowed(r.foodNames, r.idea.total, diet, avoid)
+
+    /** [t] is one serving. */
+    fun allowed(foods: List<String>, t: Macros, diet: Diet, avoid: Avoided): Boolean = !diet.forbids(foods) && !avoid.forbids(foods) && run {
         // The rules above only know foods, and these diets are about amounts.
         when (diet) {
             Diet.KETO -> t.carbs * 4 <= t.kcal * 0.22 && t.carbs <= 22
             Diet.LOW_CARB -> t.carbs * 4 <= t.kcal * 0.35 && t.carbs <= 45
             Diet.LOW_FAT -> t.fat * 9 <= t.kcal * 0.36
             Diet.HIGH_PROTEIN -> t.protein * 4 >= t.kcal * 0.2
-            Diet.MEDITERRANEAN -> !red.containsMatchIn(r.foodNames.joinToString())
-            Diet.DASH -> !salty.containsMatchIn(r.foodNames.joinToString())
+            Diet.MEDITERRANEAN -> !red.containsMatchIn(foods.joinToString().lowercase())
+            Diet.DASH -> !salty.containsMatchIn(foods.joinToString().lowercase())
             else -> true
         }
     }
@@ -63,9 +66,12 @@ object Cookbook {
     private val red = Regex("\\b(?:bacon|(?:smoked|turkey) sausage|beef|pork|bbq sauce)\\b")
     private val salty = Regex("\\b(?:bacon|(?:smoked|turkey) sausage|pulled pork|bbq sauce|smoked salmon|soy sauce|ranch dressing|caesar dressing)\\b")
 
+    /** The words of a search that a recipe has to have. */
+    internal fun words(text: String) = text.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length > 1 && it !in setOf("with", "and", "the", "recipe", "recipes") }.map { if (it.length > 3) it.removeSuffix("s") else it }
+
     /** Recipes with every word of [text] in their name, ingredients or cuisine. */
     fun find(text: String, diet: Diet = Diet.BALANCED, avoid: Avoided = Avoided(), meal: Int? = null, cuisine: String? = null, quick: Boolean = false): List<BookRecipe> {
-        val words = text.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length > 1 && it !in setOf("with", "and", "the", "recipe", "recipes") }.map { if (it.length > 3) it.removeSuffix("s") else it }
+        val words = words(text)
         return all.filter { r ->
             val inIt = (listOf(r.name, r.cuisine) + r.foodNames).joinToString(" ").lowercase()
             (meal == null || meal in r.meals) && (cuisine == null || r.cuisine == cuisine) && (!quick || r.minutes <= 20) && words.all { it in inIt } && allowed(r, diet, avoid)
