@@ -185,5 +185,5 @@ internal fun Devices(m: AppModel) {
 }
 
 @Composable
-internal fun HealthUse(m: AppModel) = AlertDialog({ m.showHealthUse = false }, title = { Text("Your health data") }, confirmButton = { TextButton({ m.showHealthUse = false }) { Text("OK") } },
-    text = { Text("MacroTrack reads workouts, active calories, steps and weight from Health Connect to fill in your exercise and weight log. It stays on this phone and in the phone's own backup. It isn't sent to your home server or anyone else, and MacroTrack never writes to Health Connect.") })
+internal fun HealthUse(m: AppModel) = AlertDialog({ m.showHealthUse = false }, title = { Text("Your health data") }, dismissButton = { PrivacyLink() }, confirmButton = { TextButton({ m.showHealthUse = false }) { Text("OK") } },
+    text = { Text("MacroTrack reads workouts, active calories, steps and weight from Health Connect to fill in your exercise and weight log. It stays on this phone and in the phone's own backup, and isn't sent to your home server or anyone else. Looking for meals that fit does send your server the calories and macros you have left, which exercise and weight affect. MacroTrack never writes to Health Connect.") })

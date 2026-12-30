@@ -480,7 +480,14 @@ fun GoalsScreen(m: AppModel) = Page("Goals") {
     Devices(m)
     HorizontalDivider()
     HomeServer(m)
+    HorizontalDivider()
+    PrivacyLink()
 }
+
+/** Google Play asks for the same policy here, in its listing and where Android shows how health data is used. */
+@Composable
+internal fun PrivacyLink() { val links = LocalUriHandler.current; TextButton({ runCatching { links.openUri(PRIVACY_POLICY) } }) { Text("Privacy policy") } }
+internal const val PRIVACY_POLICY = "https://github.com/cabledogs/health/blob/main/PRIVACY.md"
 
 /** Shows the diet in use, and the whole list when it's tapped. */
 @Composable

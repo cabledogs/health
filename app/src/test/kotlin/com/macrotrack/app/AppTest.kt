@@ -565,7 +565,7 @@ class AppTest {
         // Reading again adds nothing, and what was deleted stays gone.
         rule.runOnIdle { m.deleteExercise(m.state.exercises.first { it.name == "Morning run" }); m.deleteWeight(m.weights[0]) }; until { m.state.exercises.size == 2 && m.weights.size == 1 }
         news = news.copy(steps = 9000); rule.runOnIdle { m.syncHealth() }; until { m.steps == 9000L }; rule.waitForIdle(); assertEquals(2, m.state.exercises.size); assertEquals(1, m.weights.size)
-        rule.runOnIdle { m.showHealthUse = true }; waitFor("never writes")
+        rule.runOnIdle { m.showHealthUse = true }; waitFor("never writes"); rule.onAllNodesWithText("Privacy policy").onLast().assertExists()
     }
 
     @Test fun fasting() {
