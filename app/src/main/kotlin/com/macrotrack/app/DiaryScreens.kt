@@ -54,7 +54,7 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private fun dayName(d: LocalDate) = when (d) { LocalDate.now() -> "Today"; LocalDate.now().minusDays(1) -> "Yesterday"; else -> d.format(DateTimeFormatter.ofPattern("EEE, MMM d")) }
+internal fun dayName(d: LocalDate) = when (d) { LocalDate.now() -> "Today"; LocalDate.now().minusDays(1) -> "Yesterday"; else -> d.format(DateTimeFormatter.ofPattern("EEE, MMM d")) }
 
 // ---- Today ----
 
@@ -67,6 +67,7 @@ fun TodayScreen(m: AppModel) = Column(Modifier.fillMaxSize()) {
     }
     Page(null, gap = 12) {
         Summary(m)
+        FriendNews(m)
         JustAdded(m)
         Advice(m)
         if ((m.prompt.isNotBlank() || m.photos.isNotEmpty()) && m.asking.isEmpty()) Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -89,6 +90,7 @@ fun TodayScreen(m: AppModel) = Column(Modifier.fillMaxSize()) {
             Tile("Fasting", if (f == null) "Start" else span(f.hours(now)), if (f == null) "${m.fastHours}:${24 - m.fastHours} plan" else if (now >= f.goalAt) "Goal reached" else "Until ${clock(f.goalAt)}", Icons.Default.Timer, Modifier.weight(1f).fillMaxHeight()) { m.go(Tab.FASTING) }
             Tile("Meal planner", if (m.planner.week?.meals.isNullOrEmpty()) "Plan" else "My plan", "Prep, groceries, recipes", Icons.Default.SoupKitchen, Modifier.weight(1f).fillMaxHeight()) { m.go(Tab.PLAN) }
         }
+        Tile("Friends", m.friends.state?.friends?.size?.let { if (it == 0) "Find friends" else if (it == 1) "1 friend" else "$it friends" } ?: "Find friends", "Send recipes and meals to each other", Icons.Default.Group, Modifier.fillMaxWidth()) { m.go(Tab.FRIENDS) }
     }
 }
 
@@ -161,6 +163,7 @@ private fun MealCard(m: AppModel, title: String, foods: List<FoodEntry>, planned
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         if (foods.isNotEmpty()) Text("${foods.sumOf { it.total.kcal }.roundToInt()} cal", fontWeight = FontWeight.Medium)
+        if (foods.isNotEmpty() && m.friends.ready) IconButton({ m.friends.send(PlanIdea(title, foods.map { Food(it.name, it.serving, it.perServing, it.quantity, it.source) }), recipe = false) }) { Icon(Icons.AutoMirrored.Filled.Send, "Send $title to a friend", tint = MaterialTheme.colorScheme.primary) }
         if (onAdd != null) IconButton(onAdd) { Icon(Icons.Default.AddCircleOutline, "Add to $title", tint = MaterialTheme.colorScheme.primary) }
     }
     foods.forEachIndexed { i, f ->

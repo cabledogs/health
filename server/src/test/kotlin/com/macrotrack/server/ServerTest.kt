@@ -45,7 +45,7 @@ class ServerTest {
     private val site = web.url("/").toString().trimEnd('/')
     private var day = LocalDate.of(2027, 1, 1)
     private val menus = Menus(folder, OkHttpClient(), gemini, null, site, "$site/list.csv", { day }, 0, homeNetwork = true)
-    private val server = Server(gemini, accounts, 4, identity, 0, menus).apply { start() }
+    private val server = Server(gemini, accounts, 4, identity, 0, menus, Friends(folder, { accounts.users().keys }) { now }).apply { start() }
     private val at = "localhost:${server.port}"
 
     /** Stands in for the trusted certificate that the reverse proxy provides. */
@@ -79,6 +79,40 @@ class ServerTest {
         // The fifth request is over the limit of four.
         assertTrue("limit" in assertFailsWith<LookupException> { c.describeMeal("more") }.message!!)
         assertEquals(4, google.requestCount)
+    }
+
+    @Test fun friends() {
+        accounts.save("sam", "battery staple"); accounts.save("samantha", "battery staple")
+        val alex = client(login().token); val sam = client(login("battery staple", "sam").token); val third = client(login("battery staple", "samantha").token)
+        assertEquals(FriendsState(), alex.friends(FriendsRequest()))
+        assertEquals(listOf("sam", "samantha"), alex.friends(FriendsRequest(find = " SAM")).found); assertTrue(alex.friends(FriendsRequest(find = "s")).found.isEmpty()); assertTrue(sam.friends(FriendsRequest(find = "sam")).found == listOf("samantha"))
+        val dinner = Shared(PlanIdea("Dinner", listOf(Food("Steak", "6 oz", Macros(400.0, 0.0, 25.0, 45.0), 1.5, "USDA"))), recipe = false, note = "Try this", from = "somebody else", id = 7)
+
+        // Nothing goes to someone who hasn't said yes, and asking twice doesn't say yes for them.
+        alex.friends(FriendsRequest(add = "Sam")); assertEquals(listOf("sam"), alex.friends(FriendsRequest(add = "sam")).asked)
+        assertTrue("aren't friends" in assertFailsWith<LookupException> { alex.friends(FriendsRequest(send = dinner, to = listOf("sam"))) }.message!!)
+        assertEquals(listOf("alex"), sam.friends(FriendsRequest()).requests)
+        assertEquals(listOf("alex"), sam.friends(FriendsRequest(add = "alex")).friends); assertEquals(listOf("sam"), alex.friends(FriendsRequest()).friends)
+
+        now = 5000; alex.friends(FriendsRequest(send = dinner, to = listOf("sam")))
+        val got = sam.friends(FriendsRequest()).inbox.single(); assertEquals("alex", got.from); assertEquals(5000, got.at); assertNotEquals(7, got.id); assertEquals("Dinner from alex", got.title); assertEquals(600.0, got.idea.total.kcal); assertEquals("Try this", got.note)
+        assertTrue(alex.friends(FriendsRequest()).inbox.isEmpty()); assertTrue(third.friends(FriendsRequest()).inbox.isEmpty())
+        // One person can't delete what another was sent, and all or none of the people get it.
+        third.friends(FriendsRequest(delete = got.id)); assertEquals(1, sam.friends(FriendsRequest()).inbox.size)
+        assertFailsWith<LookupException> { alex.friends(FriendsRequest(send = dinner, to = listOf("sam", "samantha"))) }; assertEquals(1, sam.friends(FriendsRequest()).inbox.size)
+        // Links that aren't web pages are left out, and long texts are cut.
+        fun page(link: String, image: String) = PlanIdea("Pie", dinner.idea.foods, page = WebPage(link, "Site", image, ingredients = listOf("flour")))
+        alex.friends(FriendsRequest(send = Shared(page("https://a.example/pie", "file:///etc/passwd"), note = "x".repeat(900)), to = listOf("sam"))); alex.friends(FriendsRequest(send = Shared(page("javascript:alert(1)", "")), to = listOf("sam")))
+        sam.friends(FriendsRequest()).inbox.let { l -> assertEquals(3, l.size); assertNull(l[0].idea.page); assertEquals("https://a.example/pie", l[1].idea.page!!.link); assertNull(l[1].idea.page!!.image); assertEquals(300, l[1].note.length); assertEquals(3, l.map { it.id }.toSet().size) }
+        assertEquals(2, sam.friends(FriendsRequest(delete = got.id)).inbox.size)
+        repeat(60) { alex.friends(FriendsRequest(send = dinner, to = listOf("sam"))) }; assertEquals(Friends.MAX_INBOX, sam.friends(FriendsRequest()).inbox.size)
+
+        // Either one can end it. A deleted account takes its friends and messages along.
+        assertTrue(sam.friends(FriendsRequest(remove = "alex")).friends.isEmpty()); assertFailsWith<LookupException> { alex.friends(FriendsRequest(send = dinner, to = listOf("sam"))) }
+        sam.friends(FriendsRequest(add = "alex")); alex.friends(FriendsRequest(add = "sam")); accounts.remove("sam"); assertTrue(alex.friends(FriendsRequest()).friends.isEmpty())
+        accounts.save("sam", "someone new here"); assertEquals(FriendsState(), client(login("someone new here", "sam").token).friends(FriendsRequest()))
+        assertFailsWith<LookupException> { alex.friends(FriendsRequest(add = "nobody")) }; assertFailsWith<LookupException> { alex.friends(FriendsRequest(add = "alex")) }; assertFailsWith<LookupException> { client("wrong").friends(FriendsRequest()) }
+        assertEquals(0, google.requestCount)
     }
 
     @Test fun ownAiGoesFirst() {

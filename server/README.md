@@ -53,6 +53,12 @@ With Docker Compose, use `docker compose exec server` in place of `docker exec -
 
 Passwords are stored only as salted hashes. Ten wrong passwords for an account block sign-in to it for 15 minutes.
 
+## Friends
+
+People with an account on this server can find each other by username in the app, under **Today**, then **Friends**. Once both have agreed, they can send each other recipes and meals. The server never shows anyone's diary, because it doesn't have it.
+
+What's sent waits in `friends.json` in the data folder until it's deleted in the app, up to the 50 newest per person. Deleting an account also removes its friends and what it was sent.
+
 ## Nginx Proxy Manager
 
 Add a Proxy Host:

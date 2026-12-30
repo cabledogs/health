@@ -234,6 +234,13 @@ fun EatOutScreen(m: AppModel) {
         }
         Button({ go() }, Modifier.fillMaxWidth(), enabled = name.isNotBlank()) { Text(if (lookUp) "Look it up" else "Find meals that fit") }
 
+        val web = LocalUriHandler.current
+        val guide = OrderGuides.find(name)
+        if (guide != null) {
+            OutlinedButton({ web.openUri(guide) }, Modifier.fillMaxWidth()) { Text("What to ask for at ${name.trim()}") }
+            Muted("Swaps for more protein or fewer calories, on ${OrderGuides.SITE}'s website")
+        } else if (name.isBlank()) TextButton({ web.openUri(OrderGuides.COMPARE) }) { Text("Compare fast food by protein and calories") }
+
         m.restaurant?.let { r ->
             Heading(r.name)
             val unknown = r.menu == null && r.results.isEmpty() && !r.fromWeb && r.dish.isNullOrEmpty()

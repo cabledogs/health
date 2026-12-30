@@ -83,6 +83,7 @@ fun App(m: AppModel) {
                 m.tab == Tab.PLAN -> PlanScreen(m)
                 m.tab == Tab.FASTING -> FastingScreen(m)
                 m.tab == Tab.EAT_OUT -> EatOutScreen(m)
+                m.tab == Tab.FRIENDS -> FriendsScreen(m)
                 m.tab == Tab.EXERCISE -> ExerciseScreen(m)
                 else -> GoalsScreen(m)
             }
@@ -91,6 +92,7 @@ fun App(m: AppModel) {
     if (m.showHealthUse) HealthUse(m)
     m.recipeSite?.let { RecipeBrowser(m, it) }
     m.site?.let { SiteScreen(m, it) }
+    SendToFriend(m)
     m.busy?.let { label ->
         AlertDialog({}, confirmButton = { TextButton(m::cancel) { Text("Cancel") } }, text = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {

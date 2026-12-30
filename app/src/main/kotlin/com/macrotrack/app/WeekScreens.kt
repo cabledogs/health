@@ -137,6 +137,7 @@ private fun PlannedRow(m: AppModel, x: PlannedMeal) = key(x.day, x.meal, x.idea.
         if (open) {
             BigPicture(x.idea)
             RecipeBody(x.idea, x.servings)
+            SendButton(m, x.idea)
             if (!x.logged) TextButton({ m.planner.remove(x) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Take it off the plan") }
         }
     }
@@ -295,10 +296,13 @@ private fun RecipeCard(m: AppModel, i: PlanIdea, r: BookRecipe?) = key(i.page?.l
         }
         if (open) RecipeBody(i)
         if (open && i.uncounted.isNotEmpty()) Muted("Not counted: ${i.uncounted.joinToString()}")
-        if (open) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button({ adding = true }) { Text("Add to plan") }; TextButton({ m.cookIdea(i) }) { Text("Log it") } }
+        if (open) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button({ adding = true }) { Text("Add to plan") }; TextButton({ m.cookIdea(i) }) { Text("Log it") }; SendButton(m, i) }
     }
     if (adding) AddToPlan(m, i, r) { adding = false }
 }
+
+@Composable
+internal fun SendButton(m: AppModel, i: PlanIdea) { if (m.friends.ready) TextButton({ m.friends.send(i) }) { Text("Send") } }
 
 @Composable
 internal fun AddToPlan(m: AppModel, i: PlanIdea, r: BookRecipe?, onDone: () -> Unit) {

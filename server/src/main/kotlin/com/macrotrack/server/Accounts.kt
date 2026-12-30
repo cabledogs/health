@@ -35,13 +35,13 @@ class Accounts(folder: File, private val clock: () -> Long = System::currentTime
         require(Regex("[a-z0-9._-]{2,32}").matches(user)) { "Use 2 to 32 letters, numbers, dots, dashes or underscores for the username." }
         require(password.length >= 10) { "Use at least 10 characters for the password." }
         val salt = token()
-        write(usersFile, json.encodeToString(users() + (user to User(salt, hash(password, salt)))))
+        replaceFile(usersFile, json.encodeToString(users() + (user to User(salt, hash(password, salt)))))
     }
 
     fun remove(name: String): Boolean {
         val all = users()
         if (clean(name) !in all) return false
-        write(usersFile, json.encodeToString(all - clean(name)))
+        replaceFile(usersFile, json.encodeToString(all - clean(name)))
         return true
     }
 
@@ -58,12 +58,12 @@ class Accounts(folder: File, private val clock: () -> Long = System::currentTime
         failures -= user
         val token = token()
         val valid = users()
-        write(sessionsFile, json.encodeToString(sessions().filterValues { valid[it.user]?.salt == it.salt } + (digest(token) to Login(user, saved.salt))))
+        replaceFile(sessionsFile, json.encodeToString(sessions().filterValues { valid[it.user]?.salt == it.salt } + (digest(token) to Login(user, saved.salt))))
         return token
     }
 
     @Synchronized fun userFor(token: String): String? = sessions()[digest(token)]?.takeIf { users()[it.user]?.salt == it.salt }?.user
-    @Synchronized fun logout(token: String) = write(sessionsFile, json.encodeToString(sessions() - digest(token)))
+    @Synchronized fun logout(token: String) = replaceFile(sessionsFile, json.encodeToString(sessions() - digest(token)))
 
     private fun clean(name: String) = name.trim().lowercase()
     private fun token() = ByteArray(32).also(random::nextBytes).let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
@@ -71,16 +71,16 @@ class Accounts(folder: File, private val clock: () -> Long = System::currentTime
     private fun hash(password: String, salt: String) = Base64.getEncoder().encodeToString(
         SecretKeyFactory.getInstance("PBKDF2WithHmacSHA512").generateSecret(PBEKeySpec(password.toCharArray(), salt.toByteArray(), 210_000, 256)).encoded)
 
-    /** Replaces the file in one step, so a crash can't leave half of it. */
-    private fun write(file: File, text: String) {
-        val temp = File(file.path + ".tmp").apply { delete(); createNewFile() }
-        Files.setPosixFilePermissions(temp.toPath(), PosixFilePermissions.fromString("rw-------"))
-        temp.writeText(text)
-        Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-    }
-
     class TooManyTries : Exception()
     companion object { const val MAX_FAILURES = 10; const val WINDOW = 15 * 60_000L }
+}
+
+/** Replaces the file in one step, so a crash can't leave half of it. Only the server's own user can read it. */
+internal fun replaceFile(file: File, text: String) {
+    val temp = File(file.path + ".tmp").apply { delete(); createNewFile() }
+    Files.setPosixFilePermissions(temp.toPath(), PosixFilePermissions.fromString("rw-------"))
+    temp.writeText(text)
+    Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
 }
 
 /** account add NAME | account list | account remove NAME */

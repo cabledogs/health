@@ -460,6 +460,42 @@ class AppTest {
         tap("Yes, use this"); until { m.overlay is Overlay.Review }; assertEquals(f.name, m.drafts.single().name)
     }
 
+    @Test fun orderGuides() {
+        val m = ready(); rule.runOnIdle { m.go(Tab.EAT_OUT) }; waitFor("Compare fast food by protein and calories")
+        rule.onNodeWithText("Restaurant").performTextInput("Taco Bell"); tap("What to ask for at Taco Bell"); shot("53-order-guide")
+        assertEquals("https://cheatdaydesign.com/taco-bell-nutrition-guide/", org.robolectric.Shadows.shadowOf(rule.activity).nextStartedActivity.dataString)
+        rule.onNodeWithText("Taco Bell").performTextReplacement("Skyline Chili"); rule.onAllNodesWithText("What to ask for", substring = true).assertCountEquals(0)
+        assertEquals("https://cheatdaydesign.com/mcdonalds-nutrition-guide/", OrderGuides.find("mcdonald's")); assertEquals("https://cheatdaydesign.com/kfc-nutrition-guide/", OrderGuides.find("KFC")); assertEquals(null, OrderGuides.find("Subs")); assertEquals(null, OrderGuides.find(""))
+    }
+
+    @Test fun friends() {
+        val m = ready(); val f = m.friends; val asked = java.util.concurrent.CopyOnWriteArrayList<FriendsRequest>()
+        val pasta = Cookbook.all.first { it.name == "Spaghetti with meat sauce" }.idea; val steak = Food("Ribeye steak", "6 oz", Macros(460.0, 0.0, 34.0, 38.0), source = "USDA")
+        var s = FriendsState(requests = listOf("jordan"), inbox = listOf(Shared(pasta, note = "Made this last night", id = 9, from = "sam", at = m.now()), Shared(PlanIdea("Dinner", listOf(steak)), recipe = false, id = 8, from = "sam", at = m.now())), friends = listOf("sam"))
+        rule.onNodeWithText("Friends").performScrollTo().performClick(); waitFor("Sign in with your username there first"); rule.runOnIdle { m.go(Tab.TODAY) }
+        f.askForTest = { r -> asked += r
+            r.add?.let { w -> s = if (w in s.requests) s.copy(friends = (s.friends + w).sorted(), requests = s.requests - w) else s.copy(asked = s.asked + w) }
+            r.delete?.let { id -> s = s.copy(inbox = s.inbox.filter { it.id != id }) }; if (r.send?.note == "fail") throw LookupException("You and sam aren't friends yet.")
+            s.copy(found = if (r.find != null) listOf("casey", "sam") else emptyList()) }
+        rule.runOnIdle { m.onResume() }; waitFor("sam sent you Spaghetti with meat sauce"); rule.onNodeWithText("jordan wants to be friends").assertExists(); rule.onNodeWithText("sam sent you a meal: dinner").assertExists(); shot("50-friend-news")
+        tap("Open"); waitFor("Made this last night"); tap("Accept"); until { f.state!!.friends == listOf("jordan", "sam") }; assertEquals("jordan", asked.last().add)
+        rule.onNodeWithText("Find someone by username").performScrollTo().performTextInput("sey"); rule.onNodeWithContentDescription("Search for people").performClick(); waitFor("casey"); until { !f.busy }; rule.mainClock.advanceTimeBy(6000); shot("51-friends")
+        tap("Add"); until { "casey" in f.state!!.asked }; until { !f.busy }; assertEquals("casey", asked.last().add)
+        // A meal keeps whose it was when it's saved, and logging goes through the usual check.
+        rule.mainClock.advanceTimeBy(6000)
+        rule.onAllNodesWithText("Save")[1].performScrollTo().performClick(); until { m.keptIdeas.isNotEmpty() }; assertEquals("Dinner from sam", m.keptIdeas[0].name)
+        rule.onAllNodesWithText("Log it")[1].performScrollTo().performClick(); until { m.overlay is Overlay.Review }; assertEquals("Ribeye steak", m.drafts.single().name); rule.runOnIdle { m.saveDrafts() }; until { m.state.foods.size == 1 }
+        // Seen things don't come up again, and what's eaten can be sent on.
+        rule.runOnIdle { m.go(Tab.TODAY) }; assertTrue(f.news.isEmpty()); rule.onAllNodesWithText("sam sent you", substring = true).assertCountEquals(0)
+        val meal = m.state.foods[0].meal!!.label; rule.onNodeWithContentDescription("Send $meal to a friend").performScrollTo().performClick(); waitFor("Message, if you like"); shot("52-send"); rule.onNodeWithText("Send").assertIsNotEnabled()
+        rule.onNodeWithText("sam").performClick(); rule.onNodeWithText("Message, if you like").performTextInput("fail"); rule.onNodeWithText("Send").performClick(); until { f.problem != null }; rule.onNodeWithText("aren't friends yet", substring = true).assertExists(); assertTrue(f.sending != null)
+        rule.onNodeWithText("fail").performTextReplacement("Try it"); rule.onNodeWithText("Send").performClick(); until { f.sending == null }
+        asked.last().let { r -> assertEquals(listOf("sam"), r.to); assertEquals("Try it", r.send!!.note); assertTrue(!r.send!!.recipe); assertEquals(460.0, r.send!!.idea.total.kcal, 0.01) }
+        // Recipes have the same button.
+        rule.mainClock.advanceTimeBy(6000); rule.runOnIdle { m.go(Tab.PLAN); m.planner.page = PlanPage.RECIPES; m.planner.text = "spaghetti" }; waitFor("Spaghetti with meat sauce"); tap("Spaghetti with meat sauce"); tap("Send"); until { f.sending != null }; assertTrue(f.sending!!.recipe)
+        rule.runOnIdle { f.sending = null; f.askForTest = { throw LookupException(ServerClient.OLD_SERVER) }; m.go(Tab.FRIENDS) }; waitFor("needs its update")
+    }
+
     @Test fun foodTimes() {
         val m = ready(); val zone = java.time.ZoneId.systemDefault()
         rule.runOnIdle { m.open(Food("Toast", "1 slice", Macros(80.0), source = "x")) }; rule.onNodeWithText("Eaten: now").assertExists(); tap("Add to diary"); until { m.state.foods.size == 1 }

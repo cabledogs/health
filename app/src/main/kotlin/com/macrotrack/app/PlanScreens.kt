@@ -87,10 +87,12 @@ private fun IdeaCard(m: AppModel, i: PlanIdea, budget: Macros?) = key(i.name) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { i.steps.forEachIndexed { n, s -> Text("${n + 1}. $s") } }
             MealPlan.safeTemperature(i)?.let { Muted(it) }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton({ open = !open }) { Text(if (open) "Hide recipe" else "Show recipe") }
             TextButton({ m.cookIdea(i) }) { Text("Log it") }
             TextButton({ adding = true }) { Text("Add to plan") }
+            SendButton(m, i)
         }
     }
 }

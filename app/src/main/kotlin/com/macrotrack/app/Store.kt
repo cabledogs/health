@@ -229,6 +229,8 @@ class Prefs(context: Context) {
     var health get() = p.getBoolean("health", false); set(v) = p.edit { putBoolean("health", v) }
     var healthSkipped: Set<String> get() = p.getStringSet("healthSkipped", null).orEmpty().toSet(); set(v) = p.edit { putStringSet("healthSkipped", v) }
     var pantry get() = p.getString("pantry", null).orEmpty(); set(v) = p.edit { putString("pantry", v) }
+    /** The newest thing from a friend that was on screen. */
+    var seenShared get() = p.getLong("seenShared", 0); set(v) = p.edit { putLong("seenShared", v) }
     var fastHours get() = p.getInt("fastHours", 16); set(v) = p.edit { putInt("fastHours", v) }
     var notQuick: Set<String> get() = p.getStringSet("notQuick", null).orEmpty().toSet(); set(v) = p.edit { putStringSet("notQuick", v) }
     /** Daily burn worked out from the diary, once the user chose to use it. Zero means the formula is used. */

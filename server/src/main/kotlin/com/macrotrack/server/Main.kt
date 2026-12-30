@@ -23,7 +23,7 @@ private const val MAX_PHOTOS = 4
 private const val MAX_BODY = 8 * 1024 * 1024
 
 /** AI requests can cost money, so callers have to sign in and there is a daily cap. */
-class Server(private val gemini: GeminiClient, private val accounts: Accounts, private val dailyLimit: Int, identity: Identity, port: Int, private val menus: Menus) {
+class Server(private val gemini: GeminiClient, private val accounts: Accounts, private val dailyLimit: Int, identity: Identity, port: Int, private val menus: Menus, private val friends: Friends) {
     private val json = Json { ignoreUnknownKeys = true }
     private var day = LocalDate.now()
     private var used = 0
@@ -47,11 +47,12 @@ class Server(private val gemini: GeminiClient, private val accounts: Accounts, p
         try {
             if (path == "/v1/login") return login(x, json.decodeFromString(LoginRequest.serializer(), body))
             val token = x.requestHeaders.getFirst("Authorization").orEmpty().removePrefix("Bearer ")
-            accounts.userFor(token) ?: return reply(x, 401, ServerReply(error = "Sign in to your server again under Goals."))
+            val user = accounts.userFor(token) ?: return reply(x, 401, ServerReply(error = "Sign in to your server again under Goals."))
             var savedAs: String? = null
             var about: MenuInfo? = null
             var ideas = emptyList<PlanIdea>()
             val work: () -> List<Food> = when (path) {
+                "/v1/friends" -> return reply(x, 200, ServerReply(friends = friends.handle(user, json.decodeFromString(FriendsRequest.serializer(), body))))
                 "/v1/logout" -> { accounts.logout(token); return reply(x, 200, ServerReply()) }
                 "/v1/product" -> json.decodeFromString(ProductRequest.serializer(), body).let { r -> { gemini.product(r.name.take(200)) } }
                 "/v1/meal" -> json.decodeFromString(MealRequest.serializer(), body).let { r -> { gemini.describeMeal(r.text.take(4000), r.photos.take(MAX_PHOTOS)) } }
@@ -67,7 +68,7 @@ class Server(private val gemini: GeminiClient, private val accounts: Accounts, p
                     ({ gemini.restaurant(r.name.take(200), r.budget) })
                 }
                 "/v1/restaurant/add" -> json.decodeFromString(WebsiteRequest.serializer(), body).let { r -> { menus.follow(r.name.take(200), r.link.take(1000), r.page).let { savedAs = it.first; about = menus.lookedUp(it.first, it.second); it.second } } }
-                else -> return reply(x, 404, ServerReply(error = "The app and server versions don't match."))
+                else -> return reply(x, 404, ServerReply(error = ServerClient.OLD_SERVER))
             }
             if (!allow()) return reply(x, 429, ServerReply(error = "Your server reached its limit of $dailyLimit AI requests for today."))
             val started = System.nanoTime()
@@ -75,7 +76,7 @@ class Server(private val gemini: GeminiClient, private val accounts: Accounts, p
             println("$path ok, ${if (ideas.isEmpty()) "${foods.size} foods" else "${ideas.size} ideas"}, ${(System.nanoTime() - started) / 1_000_000} ms")
             reply(x, 200, ServerReply(foods, name = savedAs, ideas = ideas, menu = about))
         } catch (e: SerializationException) {
-            reply(x, 400, ServerReply(error = "The app and server versions don't match."))
+            reply(x, 400, ServerReply(error = ServerClient.OLD_SERVER))
         } catch (e: LookupException) {
             println("$path failed: ${e.message}")
             reply(x, 502, ServerReply(error = e.message))
@@ -159,7 +160,7 @@ fun main(args: Array<String>) {
     }
     val menus = Menus(folder, OkHttpClient(), gemini.takeIf { key.isNotEmpty() }, System.getenv("HFF_API_KEY")?.trim()?.ifEmpty { null }, reader = local?.let(::MenuReader))
     gemini.dishes = { place, dish -> menus.restaurant(place, Macros(), dish) }
-    val server = Server(gemini, accounts, limit, Identity(folder), ServerClient.DEFAULT_PORT, menus)
+    val server = Server(gemini, accounts, limit, Identity(folder), ServerClient.DEFAULT_PORT, menus, Friends(folder, { accounts.users().keys }))
     server.start()
     menus.start()
     local?.unloadAfter(10, TimeUnit.MINUTES)

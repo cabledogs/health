@@ -23,7 +23,7 @@ import javax.net.ssl.SSLException
 @Serializable data class WebsiteRequest(val name: String, val link: String, val page: String? = null)
 /** Where a menu came from: when its website was last checked, in milliseconds, and whether the server is looking at it right now. */
 @Serializable data class MenuInfo(val place: String, val site: String, val checked: Long = 0, val checking: Boolean = false, val problem: String? = null)
-@Serializable data class ServerReply(val foods: List<Food> = emptyList(), val error: String? = null, val token: String? = null, val name: String? = null, val ideas: List<PlanIdea> = emptyList(), val menu: MenuInfo? = null)
+@Serializable data class ServerReply(val foods: List<Food> = emptyList(), val error: String? = null, val token: String? = null, val name: String? = null, val ideas: List<PlanIdea> = emptyList(), val menu: MenuInfo? = null, val friends: FriendsState? = null)
 
 /** The home server couldn't be reached at all, so the phone's own data should be used. */
 class ServerDownException(cause: Throwable? = null) : Exception("Your server didn't answer.", cause)
@@ -51,6 +51,8 @@ class ServerClient(http: OkHttpClient, private val address: () -> String, privat
     /** Has the server read a restaurant's website and keep following it. The reply has the name it was saved under. [page] is its HTML when the phone had to open it. */
     fun addWebsite(name: String, link: String, page: String? = null) = call("v1/restaurant/add", json.encodeToString(WebsiteRequest.serializer(), WebsiteRequest(name, link, page)))
 
+    fun friends(r: FriendsRequest) = call("v1/friends", json.encodeToString(FriendsRequest.serializer(), r), quickHttp).friends ?: throw LookupException(OLD_SERVER)
+
     private fun call(path: String, body: String, http: OkHttpClient = this.http): ServerReply {
         val url = parseAddress(address()) ?: throw LookupException("The server address in Goals isn't valid.")
         val request = Request.Builder().url(url.newBuilder().addPathSegments(path).build())
@@ -69,6 +71,8 @@ class ServerClient(http: OkHttpClient, private val address: () -> String, privat
 
     companion object {
         const val DEFAULT_PORT = 1987
+        /** What the server says to a request it doesn't know. */
+        const val OLD_SERVER = "The app and server versions don't match."
         private val json = Json { ignoreUnknownKeys = true }
 
         /** Signs in. With no port in the address, tries the usual HTTPS port and then the server's own. */

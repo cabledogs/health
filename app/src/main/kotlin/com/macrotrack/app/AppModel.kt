@@ -35,7 +35,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /** The ones left out are opened from Today, so the bar has room for a big add button. */
-enum class Tab(val label: String, val inBar: Boolean = true) { TODAY("Today"), QUICK("Quick add"), EAT_OUT("Eat out"), GOALS("Goals"), EXERCISE("Exercise", false), WEIGHT("Weight", false), PLAN("Meal planner", false), ROUTINES("Workouts", false), FASTING("Fasting", false) }
+enum class Tab(val label: String, val inBar: Boolean = true) { TODAY("Today"), QUICK("Quick add"), EAT_OUT("Eat out"), GOALS("Goals"), EXERCISE("Exercise", false), WEIGHT("Weight", false), PLAN("Meal planner", false), ROUTINES("Workouts", false), FASTING("Fasting", false), FRIENDS("Friends", false) }
 
 /** A fast food meal being put together. [open] is what hasn't been answered yet. */
 data class ComboState(
@@ -147,6 +147,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     val planner = Planner(this, prefs)
     val training = Training(this, prefs)
+    val friends = Friends(this, prefs, viewModelScope) { server.friends(it) }
 
     /** Today's targets, raised in proportion when the user eats back exercise calories. */
     val target: Macros? get() = plan?.target?.let { if (eatBack && it.kcal > 0) it * ((it.kcal + state.burned) / it.kcal) else it }
@@ -177,7 +178,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun onResume() {
         val now = LocalDate.now()
         if (now != today) { if (day == today) day = now; today = now; refresh() }
-        syncHealth()
+        syncHealth(); friends.check()
     }
 
     init { viewModelScope.launch(Dispatchers.Default) { LocalFoods.warmUp() } }
@@ -652,6 +653,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private fun store(address: String, user: String, token: String): Boolean = runCatching {
         prefs.serverToken = token; prefs.serverAddress = address; prefs.serverUser = user
         serverAddress = address; serverUser = user; serverToken = token
+        friends.forget(); friends.check()
     }.isSuccess
 
     // ---- Combos ----
@@ -814,6 +816,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** Opens the dish for checking before it's logged. */
     fun cookIdea(i: PlanIdea) { meal = planMeal ?: mealNow; review(i.foods, "") }
+    /** Something a friend sent, as if it was just picked. */
+    fun useShared(i: PlanIdea) { meal = null; review(i.foods, "") }
     fun keepIdea(i: PlanIdea) { keptIdeas = if (keptIdeas.any { it.name == i.name }) keptIdeas.filter { it.name != i.name } else listOf(i) + keptIdeas; prefs.ideas = keptIdeas }
 
     // ---- Fasting ----
