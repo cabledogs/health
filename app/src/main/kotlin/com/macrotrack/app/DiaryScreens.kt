@@ -114,6 +114,8 @@ private fun Summary(m: AppModel) = Panel {
         Text("${eaten.kcal.toInt()} calories so far", style = MaterialTheme.typography.headlineSmall)
         Muted("${eaten.carbs.toInt()} g carbs, ${eaten.fat.toInt()} g fat, ${eaten.protein.toInt()} g protein")
         Button({ m.go(Tab.GOALS) }) { Text("Build my daily goal") }
+        // Only in an empty app, since a backup replaces what's there.
+        if (m.days.isEmpty() && m.state.foods.isEmpty()) { Muted("Used MacroTrack before? Bring your diary and goals with you."); RestoreButton(m) }
         return@Panel
     }
     val left = target.kcal - eaten.kcal

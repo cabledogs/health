@@ -65,7 +65,7 @@ class AppTest {
     @Test fun mainFlow() {
         val m = AppModel(RuntimeEnvironment.getApplication() as Application)
         rule.setContent { MacroTheme(m.accent, m.brightness) { App(m) } }
-        waitFor("Build my daily goal")
+        waitFor("Build my daily goal"); rule.onNodeWithText("Restore a backup").assertExists(); shot("0-first")
         rule.onNodeWithText("Build my daily goal").performClick()
         shot("1-setup")
         rule.onNodeWithText("Male").performClick()
@@ -283,7 +283,7 @@ class AppTest {
         rule.runOnIdle { m.quickAdd(m.quick[1]) }; until { m.state.foods.size == 1 }
         rule.runOnIdle { m.showDay(today.minusDays(2)) }; until { m.state.foods.size == 2 }
         rule.runOnIdle { m.go(Tab.TODAY) }
-        rule.onNodeWithText("Birthday cake").performScrollTo().performClick()
+        rule.onNodeWithText("Restore a backup").assertDoesNotExist(); rule.onNodeWithText("Birthday cake").performScrollTo().performClick()
         rule.onNodeWithText("Add to Quick add").performScrollTo().performClick(); until { m.quick.size == 3 }
         rule.onNodeWithText("Cancel").performScrollTo().performClick(); rule.runOnIdle { m.go(Tab.QUICK) }
         rule.runOnIdle { m.showDay(today) }; until { m.state.foods.size == 1 }

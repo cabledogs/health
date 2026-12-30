@@ -36,7 +36,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /** The ones left out are opened from Today, so the bar has room for a big add button. */
-enum class Tab(val label: String, val inBar: Boolean = true) { TODAY("Today"), QUICK("Quick add"), EAT_OUT("Eat out"), GOALS("Goals"), EXERCISE("Exercise", false), WEIGHT("Weight", false), PLAN("Meal planner", false), ROUTINES("Workouts", false), FASTING("Fasting", false), FRIENDS("Friends", false) }
+enum class Tab(val label: String, val inBar: Boolean = true) { TODAY("Today"), QUICK("Quick add"), EAT_OUT("Eat out"), GOALS("Setup"), EXERCISE("Exercise", false), WEIGHT("Weight", false), PLAN("Meal planner", false), ROUTINES("Workouts", false), FASTING("Fasting", false), FRIENDS("Friends", false) }
 
 /** A fast food meal being put together. [open] is what hasn't been answered yet. */
 data class ComboState(

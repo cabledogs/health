@@ -29,7 +29,7 @@ On the **Testers** tab, make an email list with everyone's Google address and sa
 
 ## 5. Move the diary
 
-1. Open the new MacroTrack. On **Goals**, choose **Restore a backup** and pick the file.
+1. Open the new MacroTrack. On the first screen, choose **Restore a backup** and pick the file. It's also under **Setup** on the bottom bar.
 2. Check that your days, weight and goals are there.
 3. Sign in to the home server again, and connect watches and scales again if you use them.
 4. Only then uninstall **MacroTrack (old)**, and delete the backup file.
@@ -74,7 +74,7 @@ Restaurant numbers can be estimates, and the app says when they are. Goals are e
 
 **Ads:** No.
 
-**App access:** Some parts need a sign-in. Make an account just for Google on the server's account page and enter it here, with the note: "On the Goals tab, scroll to Home server and sign in. Everything else works without signing in." Remove the account when you no longer need it.
+**App access:** Some parts need a sign-in. Make an account just for Google on the server's account page and enter it here, with the note: "On the Setup tab (called Goals before version 1.28), scroll to Home server and sign in. Everything else works without signing in." Remove the account when you no longer need it.
 
 **Target age:** 18 and over. Not appealing to children.
 
