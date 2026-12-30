@@ -5,7 +5,7 @@ services:
     image: macrotrack-server
     container_name: macrotrack-server
     restart: unless-stopped
-    ports: ["1987:1987"]
+    ports: ["1987:1987", "1988:1988"]
     environment:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-}

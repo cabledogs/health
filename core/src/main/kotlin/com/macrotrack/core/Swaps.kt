@@ -47,7 +47,7 @@ object Swaps {
         val out = ArrayList<OrderSwap>()
         var menu = emptyList<Food>(); var place = ""; var source = ""
         fun food(quantity: String, what: String): Food {
-            if (what.startsWith("@")) return menu.first { it.name == what.drop(1) }.copy(quantity = quantity.toDouble(), note = null)
+            if (what.startsWith("@")) return menu.first { it.name == what.drop(1) }.let { it.copy(quantity = quantity.toDouble(), note = if (it.note.orEmpty().startsWith("Estimated")) "Estimated" else null) }
             if (what.startsWith("%")) what.drop(1).split(';').let { (g, usda, name) -> return Food(name, "about $g g", LocalFoods.weighed(usda, g.toDouble()) ?: error(usda), 1.0, source, "Typical numbers") }
             val (name, kcal, carbs, fat, protein) = what.split(';')
             return Food(name.removePrefix("~"), "1 item", Macros(kcal.toDouble(), carbs.toDouble(), fat.toDouble(), protein.toDouble()), quantity.toDouble(), source, if (name.startsWith("~")) "Estimated" else null)

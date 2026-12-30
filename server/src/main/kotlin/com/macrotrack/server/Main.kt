@@ -131,6 +131,7 @@ class Identity(folder: File) {
 fun main(args: Array<String>) {
     val folder = File(System.getenv("DATA_DIR") ?: "/data").apply { mkdirs() }
     if (args.firstOrNull() == "account") exitProcess(accountCommand(args.drop(1), folder))
+    if (args.firstOrNull() == "admin") exitProcess(adminCommand(args.drop(1), folder))
     if (args.firstOrNull() == "menu") exitProcess(menuCommand(args.drop(1), folder))
     val limit = System.getenv("DAILY_LIMIT")?.toIntOrNull() ?: 100
     val model = System.getenv("GEMINI_MODEL")?.trim()?.ifEmpty { null } ?: GeminiClient.DEFAULT_MODEL
@@ -163,7 +164,9 @@ fun main(args: Array<String>) {
     val server = Server(gemini, accounts, limit, Identity(folder), ServerClient.DEFAULT_PORT, menus, Friends(folder, { accounts.users().keys }))
     server.start()
     menus.start()
+    // The app keeps working even if this page can't start.
+    try { Admin(folder, accounts, Admin.PORT).start() } catch (e: java.io.IOException) { println("The account page couldn't start: ${e.message}") }
     local?.unloadAfter(10, TimeUnit.MINUTES)
     println("MacroTrack server is running on port ${server.port} with ${if (local == null) model else "your own AI" + if (key.isEmpty()) "" else " first and $model as the fallback"}, up to $limit AI requests a day.")
-    if (accounts.users().isEmpty()) println("No accounts yet. Create one with: docker exec -it macrotrack-server account add NAME")
+    if (accounts.users().isEmpty()) println("No accounts yet. Create one on the account page or with: docker exec -it macrotrack-server account add NAME")
 }

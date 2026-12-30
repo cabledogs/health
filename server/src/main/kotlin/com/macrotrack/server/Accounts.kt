@@ -16,7 +16,7 @@ import javax.crypto.spec.PBEKeySpec
 @Serializable data class Login(val user: String, val salt: String)
 
 /**
- * Accounts live in users.json, written only by the account command, and sign-ins in sessions.json, written only by the server.
+ * Accounts live in users.json, written by the account command and the account page, and sign-ins in sessions.json, written only by the server.
  * Neither holds a password or a usable token. A sign-in remembers the salt of its account, so changing a password ends it.
  */
 class Accounts(folder: File, private val clock: () -> Long = System::currentTimeMillis) {
@@ -30,7 +30,7 @@ class Accounts(folder: File, private val clock: () -> Long = System::currentTime
     private fun sessions(): Map<String, Login> = if (sessionsFile.exists()) json.decodeFromString(sessionsFile.readText()) else emptyMap()
 
     /** Creates an account, or changes the password of an existing one. */
-    fun save(name: String, password: String) {
+    @Synchronized fun save(name: String, password: String) {
         val user = clean(name)
         require(Regex("[a-z0-9._-]{2,32}").matches(user)) { "Use 2 to 32 letters, numbers, dots, dashes or underscores for the username." }
         require(password.length >= 10) { "Use at least 10 characters for the password." }
@@ -38,7 +38,7 @@ class Accounts(folder: File, private val clock: () -> Long = System::currentTime
         replaceFile(usersFile, json.encodeToString(users() + (user to User(salt, hash(password, salt)))))
     }
 
-    fun remove(name: String): Boolean {
+    @Synchronized fun remove(name: String): Boolean {
         val all = users()
         if (clean(name) !in all) return false
         replaceFile(usersFile, json.encodeToString(all - clean(name)))

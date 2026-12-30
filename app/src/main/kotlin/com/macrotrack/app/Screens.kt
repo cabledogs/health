@@ -309,7 +309,8 @@ private fun MenuNews(m: AppModel, i: MenuInfo, empty: Boolean) {
         }
         i.problem != null -> {
             Muted((if (empty) "This menu couldn't be read: " else "This is the saved menu. The last check failed: ") + i.problem + ".")
-            TextButton({ m.site = SiteToOpen(i.place, i.site) }) { Text("Open its website and read it here") }
+            OutlinedButton({ m.site = SiteToOpen(i.place, i.site) }, Modifier.fillMaxWidth()) { Text("Open its website and read it here") }
+            Muted("Your phone can open sites that refuse servers. That gets the newest menu.")
         }
         checked != null -> Muted("Menu saved from the restaurant's website, checked $checked.")
     }

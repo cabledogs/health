@@ -198,11 +198,15 @@ object LocalFoods {
     }
 
     /** Chain name to items, from published nutrition guides and collected menus (tools/build_restaurants.py). */
-    val chains: Map<String, List<Food>> by lazy { LocalFoods::class.java.getResourceAsStream("/restaurants.tsv")!!.bufferedReader().useLines { readChains(it) } }
+    val chains: Map<String, List<Food>> by lazy { read("/restaurants.tsv") + local }
+    /** Menus of nearby places that publish no numbers, estimated by tools/build_local_menus.py from what the menu says is on the plate. */
+    val local: Map<String, List<Food>> by lazy { read("/local_menus.tsv") }
+    private fun read(file: String) = LocalFoods::class.java.getResourceAsStream(file)!!.bufferedReader().useLines { readChains(it) }
 
     /** Reads lines laid out as in tools/build_restaurants.py. */
     fun readChains(lines: Sequence<String>): Map<String, List<Food>> = lines.filter { it.isNotBlank() }.map { it.split('\t') }.groupBy({ it[0] }) { c ->
-        Food(c[1], "1 item", Macros(c[2].toDouble(), c[3].toDouble(), c[4].toDouble(), c[5].toDouble()), source = "Saved menu", note = when (c[6]) {
+        Food(c[1], c.getOrNull(7)?.let { "1 order: $it" } ?: "1 item", Macros(c[2].toDouble(), c[3].toDouble(), c[4].toDouble(), c[5].toDouble()), source = if (c[6] == "E") MenuReader.SOURCE else "Saved menu", note = when (c[6]) {
+            "E" -> "Estimated from what the menu says is on the plate. The restaurant doesn't publish nutrition."
             "0" -> "Not checked against the restaurant's guide"; "1" -> "From the restaurant's nutrition guide"; else -> "From the restaurant's ${c[6]} nutrition guide"
         })
     }

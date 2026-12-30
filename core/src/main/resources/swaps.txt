@@ -530,6 +530,31 @@ better|1|@SkinnyLicious Grilled Chicken
 better|1|@Grilled Chicken
 say|SkinnyLicious Grilled Chicken in place of the breaded chicken
 say|Add a side of grilled chicken
+place|Valle Escondido|estimates of what its menu says is on each plate
+swap|Classic Chimichanga
+usual|1|@Classic Chimichanga (beef)
+better|1|@Tacos de Carne Asada (3)
+better|1|@Extra Grilled Chicken
+say|Tacos de Carne Asada in place of the chimichanga
+say|Add a side of grilled chicken
+swap|Pollo con Chorizo
+usual|1|@Pollo con Chorizo
+better|1|~Grilled chicken and vegetables, no tortillas or rice;560;27;20;66
+better|1|@Extra Grilled Chicken
+say|Pollo Asado in place of Pollo con Chorizo, which leaves off the chorizo and cheese sauce
+say|Beans and pico de gallo, and no rice, guacamole or tortillas
+say|Add a side of grilled chicken
+swap|Grilled Chicken Nachos
+usual|1|@Grilled Chicken Nachos
+better|1|~Chicken fajitas, no tortillas, rice or guacamole;640;40;22;70
+say|Chicken Fajitas for one in place of the nachos
+say|Beans, and no rice, guacamole or tortillas
+swap|Burrito Supreme Dinner
+usual|1|@Burrito Supreme Dinner (2)
+better|1|@Tacos de Camaron (3)
+better|1|@Extra Grilled Chicken
+say|Shrimp tacos in place of the two burritos
+say|Add a side of grilled chicken
 place|*Mexican|USDA's typical restaurant foods
 swap|3 Cheese Enchiladas with Rice and Beans
 usual|1|%360;Restaurant, Mexican, cheese enchilada;3 cheese enchiladas

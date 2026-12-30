@@ -10,6 +10,13 @@ class CoreTest {
     private fun items(s: String) = MealParser.parse(s)
     private fun I(q: Double, u: String?, f: String) = SpokenItem(q, u, f)
 
+    @Test fun localMenus() {
+        val menu = LocalFoods.restaurant("valle escondido harrison"); assertTrue(menu.size > 240); assertTrue(menu.all { it.perServing.kcal in 5.0..2000.0 && "Estimated" in it.note!! && it.serving.startsWith("1 order: ") })
+        assertTrue(LocalFoods.forgiving(menu, "chimichanga").size >= 8); assertTrue(LocalFoods.forgiving(menu, "burito mojado").isNotEmpty()); assertFalse(Combos.has(menu))
+        // Dishes that come with fries offer this menu's lighter sides.
+        assertTrue(Swaps.sides(menu.first { it.name == "Cheeseburger with French Fries" }, menu, true).isNotEmpty())
+    }
+
     @Test fun meals() {
         assertEquals(listOf(I(2.0, null, "eggs"), I(1.0, "slice", "toast"), I(1.0, null, "butter")), items("I had two eggs and a slice of toast with butter"))
         assertEquals(listOf(I(2.5, "cup", "rice")), items("two and a half cups of rice"))
@@ -319,7 +326,7 @@ class CoreTest {
         assertTrue(LocalFoods.restaurant("Golden Dragon Chinese").let { r -> r.size >= 4 && r.all { "typical" in it.note!! } })
         for (n in listOf("Skyline", "Gold Star", "Frisch's", "Big Boy", "Goldstar Chili")) assertTrue(LocalFoods.restaurant(n).size > 100, n)
         assertTrue("2018" in LocalFoods.restaurant("Frischs").first().note!! || "2017" in LocalFoods.restaurant("Frischs").first().note!!)
-        for (n in listOf("El Napal", "Valle Escondido", "Joe's Mexican", "Corner Cafe American")) assertTrue(LocalFoods.restaurant(n).let { r -> r.size >= 4 && r.all { "typical" in it.note!! } }, n)
+        for (n in listOf("El Napal", "Joe's Mexican", "Corner Cafe American")) assertTrue(LocalFoods.restaurant(n).let { r -> r.size >= 4 && r.all { "typical" in it.note!! } }, n)
         assertTrue(LocalFoods.restaurant("Chipotel").isEmpty()); assertTrue(LocalFoods.restaurant("Chipotl").size > 40); assertTrue(LocalFoods.restaurant("Skylane Chili").size > 100)
         val b = Macros(600.0, 50.0, 22.0, 45.0)
         for (n in listOf("Chipotle", "mcdonalds", "Cheesecake Factory", "Subway", "Golden Dragon Chinese", "Mario's Italian")) println("$n: " + MenuRanker.rank(LocalFoods.restaurant(n), b).take(4).map { "${it.food.name} ${it.food.total.kcal.toInt()} ${it.fits}" })

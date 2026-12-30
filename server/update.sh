@@ -9,7 +9,19 @@ source=${MACROTRACK_SOURCE:-https://github.com/cabledogs/health/archive/refs/hea
 say() { echo; echo "== $*"; }
 stop() { echo; echo "$*" >&2; exit 1; }
 
-start_server() { docker run -d --name macrotrack-server --restart unless-stopped -p 1987:1987 --user 99:100 --env-file key.env -v "$folder/data:/data" "$1" >/dev/null; }
+run_server() { docker run -d --name macrotrack-server --restart unless-stopped -p 1987:1987 "${@:2}" --user 99:100 --env-file key.env -v "$folder/data:/data" "$1" >/dev/null; }
+# The account page is on port 1988. If something else has that port, the server runs without the page.
+start_server() {
+    run_server "$1" -p 1988:1988 --label 'net.unraid.docker.webui=http://[IP]:[PORT:1988]/' && return 0
+    docker rm -f macrotrack-server >/dev/null 2>&1
+    run_server "$1" && echo "Port 1988 couldn't be used, so the account page is off. Everything else works."
+}
+show_page() {
+    docker port macrotrack-server 1988 >/dev/null 2>&1 || return 0
+    local ip; ip=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+    echo; echo "Add or remove people at: http://${ip:-YOUR-SERVER-ADDRESS}:1988"
+    docker exec macrotrack-server admin code
+}
 server_answers() { for _ in $(seq 40); do curl -skf -m 3 https://127.0.0.1:1987/health >/dev/null && return 0; sleep 1; done; return 1; }
 
 update_server() {
@@ -70,5 +82,6 @@ main() {
     # The next run uses the newest version of this script.
     cp build/update.sh update.sh.new && mv update.sh.new update.sh
     say "Done"
+    show_page
 }
 main "$@"; exit

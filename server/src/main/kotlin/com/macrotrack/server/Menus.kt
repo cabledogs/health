@@ -39,7 +39,9 @@ import kotlin.math.ceil
 /** A dish, and the day it first showed up if that was after the menu was first read. */
 @Serializable data class Dish(val name: String, val serving: String, val kcal: Double, val carbs: Double, val fat: Double, val protein: Double, val origin: String, val since: String? = null)
 /** What is known about one place. [seen] identifies the page last read, so an unchanged menu isn't read again. */
-@Serializable data class Place(val source: String, val seen: String = "", val checked: String = "", val problem: String? = null, val dishes: List<Dish> = emptyList(), val at: Long = 0)
+@Serializable data class Place(val source: String, val seen: String = "", val checked: String = "", val problem: String? = null, val dishes: List<Dish> = emptyList(), val at: Long = 0,
+    /** Where the menu was copied from when the restaurant's own site refuses servers. */
+    val copy: String? = null)
 @Serializable data class Chain(val name: String, val slug: String, val items: Int = 0)
 @Serializable data class MenuState(val day: String = "", val places: Map<String, Place> = emptyMap(), val chains: List<Chain> = emptyList())
 
@@ -62,6 +64,7 @@ class Menus(
     /** How long someone adding a website waits for its first dishes, in seconds. */
     private val wait: Long = 25,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val listingsAt: String = "https://www.allmenus.com",
 ) {
     private val http = http.newBuilder().callTimeout(90, TimeUnit.SECONDS).apply { if (!homeNetwork) proxy(Proxy.NO_PROXY).socketFactory(OutsideOnly) }.build()
     private val quick = this.http.newBuilder().callTimeout(10, TimeUnit.SECONDS).build()
@@ -90,7 +93,11 @@ class Menus(
             val place = LocalFoods.find(name, places.keys, typos)
             val own = place?.let { places.getValue(it).dishes }.orEmpty()
             // A chain's published numbers beat estimates from its website.
-            if (place != null && (own.count { it.origin == "Published" } * 2 >= own.size || !isKnownChain(place))) return near(own.map(::food))
+            if (place != null && (own.count { it.origin == "Published" } * 2 >= own.size || !isKnownChain(place))) return near(own.map(::food).let { read ->
+                // What was read from the website goes first, and the saved menu fills in what it left out.
+                val have = read.map { MenuReader.key(it.name) }.toSet()
+                read + LocalFoods.menu(place, LocalFoods.local).takeIf { LocalFoods.find(place, LocalFoods.local.keys) != null }.orEmpty().filter { MenuReader.key(it.name) !in have }
+            })
             val chain = LocalFoods.find(name, state.chains.map { it.name }, typos)?.let { n -> state.chains.first { it.name == n } }
             val menu = LocalFoods.menu(name, newer, typos)
             val saved = pick(menu)
@@ -117,7 +124,7 @@ class Menus(
 
     private fun isKnownChain(place: String): Boolean {
         fun key(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
-        return LocalFoods.find(place, state.chains.map { it.name } + (LocalFoods.chains + newer).keys)?.let { key(it).startsWith(key(place)) } == true
+        return LocalFoods.find(place, state.chains.map { it.name } + ((LocalFoods.chains + newer).keys - LocalFoods.local.keys))?.let { key(it).startsWith(key(place)) } == true
     }
 
     private fun food(d: Dish) = Food(d.name, d.serving, Macros(d.kcal, d.carbs, d.fat, d.protein), source = "Restaurant menu", note = listOfNotNull(
@@ -210,9 +217,40 @@ class Menus(
         val old = state.places[name]?.takeIf { it.source == source } ?: Place(source)
         val new = try {
             val page = open(name, source)
-            if (page.id == old.seen) old.copy(checked = today().toString(), problem = null) else update(name, old, page)
+            (if (page.id == old.seen) old.copy(checked = today().toString(), problem = null) else update(name, old, page)).copy(copy = null)
+        } catch (e: Refused) {
+            println("$name: ${e.message}")
+            try { copied(name, old, e) } catch (x: Exception) { println("$name: ${x.message}"); null } ?: (state.places[name]?.takeIf { it.source == source } ?: old).copy(problem = e.message, seen = old.seen)
         } catch (e: Exception) { println("$name: ${e.message}"); (state.places[name]?.takeIf { it.source == source } ?: old).copy(problem = e.message ?: "$e", seen = old.seen) }
         change { copy(places = places + (name to new.copy(at = clock()))) }
+    }
+
+    /** The menu as a listing site has it, or null if there's none or a better one is already here. */
+    private fun copied(name: String, old: Place, why: Refused): Place? {
+        // A menu read on someone's phone is the restaurant's own, and some places come with the app.
+        if (old.dishes.isNotEmpty() && old.copy == null || LocalFoods.find(name, LocalFoods.local.keys) != null) return null
+        val link = old.copy ?: listing(name) ?: return null
+        val page = open(name, link, get(link.toHttpUrl()).bytes.decodeToString())
+        val new = if (page.id == old.seen) old.copy(checked = today().toString()) else update(name, old, page)
+        return new.copy(copy = link, problem = "${why.message}, so this is the copy on ${link.toHttpUrl().host}, which may be out of date")
+    }
+
+    private var listings: Map<String, String> = emptyMap()
+    private var listingsDay: LocalDate? = null
+    /** A nearby restaurant's page there. The city pages are read at most once a day, and only when some site refuses. */
+    private fun listing(name: String): String? {
+        if (listingsDay != today()) {
+            listingsDay = today()
+            listings = CITIES.flatMap { city ->
+                if (pause > 0) Thread.sleep(500)
+                val html = runCatching { get("$listingsAt/$city/-/".toHttpUrl()).bytes.decodeToString() }.getOrDefault("")
+                Regex("""href="(/$city/\d+-([a-z0-9-]+)/menu/)"""").findAll(html).map { it.groupValues[2] to listingsAt + it.groupValues[1] }
+            }.toMap()
+        }
+        val key = MenuReader.key(name.replace(Regex("^the ", RegexOption.IGNORE_CASE), ""))
+        fun k(slug: String) = slug.removePrefix("the-").replace("-", "")
+        // "Valle Escondido" is "Valle Escondido Mexican Grill", but a short name could be the start of anything.
+        return (listings.entries.firstOrNull { k(it.key) == key } ?: listings.entries.firstOrNull { e -> k(e.key).let { minOf(it.length, key.length) >= 9 && (it.startsWith(key) || key.startsWith(it)) } })?.value
     }
 
     private fun attempt(what: String, work: () -> Unit) = try { work() } catch (e: Exception) { println("Couldn't update the $what: ${e.message}") }
@@ -339,6 +377,7 @@ class Menus(
     // ---- Reading menus ----
 
     /** [text] and [files] are for Gemini. [home] and [pictures] are the same menu for the AI at home, which can't open PDFs. */
+    private class Refused(message: String) : IOException(message)
     private class Page(val id: String, val text: String?, val files: List<Attachment>, val home: String?, val pictures: List<Attachment>)
     private class Download(val type: String, val bytes: ByteArray, val url: HttpUrl)
 
@@ -433,7 +472,8 @@ class Menus(
         val request = Request.Builder().url(url).header("User-Agent", AGENT).apply { if (key != null) header("Authorization", "Bearer $key") }.build()
         try {
             client.newCall(request).execute().use { r ->
-                if (!r.isSuccessful) throw IOException(when (r.code) { 403 -> "${url.host} doesn't let servers read its pages (403)"; 429 -> "${url.host} has had enough requests for now (429)"; else -> "${url.host} answered with error ${r.code}" })
+                if (r.code == 403) throw Refused("${url.host} doesn't let servers read its pages (403)")
+                if (!r.isSuccessful) throw IOException(when (r.code) { 429 -> "${url.host} has had enough requests for now (429)"; else -> "${url.host} answered with error ${r.code}" })
                 val source = r.body!!.source()
                 if (source.request(MAX_BYTES + 1L)) throw IOException("that file is too large")
                 return Download(r.header("Content-Type").orEmpty(), source.readByteArray(), r.request.url)
@@ -541,6 +581,8 @@ class Menus(
         /** Ordering and social sites, which don't let servers read them. */
         private val OTHER_SITES = listOf("doordash.com", "ubereats.com", "grubhub.com", "toasttab.com", "facebook.com", "instagram.com", "google.com", "opentable.com", "yelp.com", "postmates.com", "twitter.com", "x.com", "tiktok.com", "youtube.com")
         private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
+        /** Where to look for a listing of a place that refuses servers. */
+        private val CITIES = listOf("oh/cincinnati", "oh/harrison", "in/lawrenceburg", "ky/newport", "ky/covington", "ky/florence", "ky/fort-thomas", "ky/burlington", "ky/union", "ky/hebron", "fl/bonita-springs", "fl/estero", "fl/naples", "fl/fort-myers")
 
         /** Local places around Cincinnati and Bonita Springs that aren't in the chain lists. */
         val DEFAULTS = mapOf(

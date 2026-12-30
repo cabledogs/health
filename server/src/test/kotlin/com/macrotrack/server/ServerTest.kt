@@ -313,9 +313,59 @@ class ServerTest {
         File(folder, "menus/Valle Escondido").mkdirs(); File(folder, "menus/Valle Escondido/1.jpg").writeBytes(ByteArray(900) { 2 })
         repeat(2) { google.enqueue(menuAnswer("Pollo", "Tacos", "Birria")) }
         menus.check()
-        for (n in listOf("el napal", "Valle Escondido Harrison")) assertEquals(3, menus.restaurant(n, Macros()).size, n)
+        assertEquals(3, menus.restaurant("el napal", Macros()).size)
+        // What was read comes first, and the bundled menu fills in the rest.
+        menus.restaurant("Valle Escondido Harrison", Macros()).let { r -> assertEquals(listOf("Pollo", "Tacos", "Birria"), r.take(3).map { it.name }); assertTrue(r.size > 200) }
         repeat(2) { assertEquals(1, Regex("inlineData").findAll(google.takeRequest().body.readUtf8()).count()) }
         menus.check(); assertEquals(2, google.requestCount)
+    }
+
+    @Test fun refusedSites() {
+        serve(); follow("Corner Trattoria" to "/refused", "Valle Escondido" to "/refused")
+        fun items(vararg n: String) = """<a href="/oh/cincinnati/9-seafood-shack/menu/">food</a><script type="application/ld+json">{"@type":"Menu","hasMenuItem":[${n.joinToString(",") { "{\"@type\":\"MenuItem\",\"name\":\"$it\",\"description\":\"with rice\"}" }}]}</script>"""
+        pages["/oh/cincinnati/-/"] = """<a href="/oh/cincinnati/7-corner/menu/">Corner</a><a href="/oh/cincinnati/8-corner-trattoria-italian/menu/">Corner Trattoria</a>"""
+        pages["/oh/cincinnati/8-corner-trattoria-italian/menu/"] = items("Lasagna", "Ziti", "Piccata", "Ravioli", "Gnocchi", "Risotto", "Tiramisu", "Calamari")
+        google.enqueue(menuAnswer("Lasagna", "Ziti", "Piccata"))
+        val m = Menus(folder, OkHttpClient(), gemini, null, site, "$site/list.csv", { day }, 0, homeNetwork = true, listingsAt = site)
+        m.check(); assertEquals(1, google.requestCount)
+        val found = m.restaurant("corner trattoria", Macros()); assertEquals(3, found.size)
+        assertTrue("so this is the copy on" in m.lookedUp("corner trattoria", found)!!.problem!!)
+        // The next check reads the same copy without asking an AI again. A menu that comes with the app isn't replaced.
+        m.retry(); assertEquals(1, google.requestCount); assertEquals(3, m.restaurant("corner trattoria", Macros()).size)
+        val valle = m.restaurant("valle escondido", Macros()); assertTrue(valle.size > 240); assertTrue("403" in m.lookedUp("valle escondido", valle)!!.problem!!)
+    }
+
+    @Test fun accountPage() {
+        val admin = Admin(folder, accounts, 0) { now }.apply { start() }; val home = "http://127.0.0.1:${admin.port}"
+        val http = OkHttpClient.Builder().followRedirects(false).build(); var cookie = ""
+        fun call(path: String, form: Map<String, String>? = null, headers: Map<String, String> = emptyMap()): Pair<Int, String> {
+            val r = okhttp3.Request.Builder().url(home + path).header("Cookie", cookie)
+            if (form != null) r.header("Origin", home).post(okhttp3.FormBody.Builder().apply { form.forEach { (k, v) -> add(k, v) } }.build())
+            headers.forEach { (k, v) -> r.header(k, v) }
+            return http.newCall(r.build()).execute().use { a -> a.header("Set-Cookie")?.let { cookie = it.substringBefore(';'); assertTrue("HttpOnly" in it && "SameSite=Strict" in it) }; a.code to a.body!!.string() }
+        }
+        val code = File(folder, "admin-code").readText(); assertEquals(10, code.length)
+        call("/").let { (s, t) -> assertEquals(200, s); assertTrue("Setup code" in t); assertFalse(code in t); assertFalse("alex" in t) }
+        // Not without the code, a real password, or from outside.
+        assertEquals(400, call("/setup", mapOf("code" to "WRONG", "password" to "owner password", "again" to "owner password")).first)
+        assertEquals(400, call("/setup", mapOf("code" to code, "password" to "short", "again" to "short")).first)
+        for (h in listOf("X-Forwarded-For" to "1.2.3.4", "Host" to "health.hurm.cloud", "Host" to "evil.example:1988")) assertEquals(403, call("/", headers = mapOf(h)).first, h.toString())
+        assertEquals(303, call("/setup", mapOf("code" to code.lowercase(), "password" to "owner password", "again" to "owner password")).first); assertFalse(File(folder, "admin-code").exists())
+        val signedIn = cookie; assertTrue("alex" in call("/").second)
+        // Signed out, nothing shows or changes.
+        cookie = ""; assertFalse("alex" in call("/").second); call("/add", mapOf("name" to "eve", "password" to "long enough pw")); assertFalse("eve" in accounts.users())
+        assertEquals(401, call("/signin", mapOf("password" to "not this one")).first); cookie = signedIn
+        assertEquals(403, call("/add", mapOf("name" to "eve", "password" to "long enough pw"), mapOf("Origin" to "http://evil.example")).first); assertFalse("eve" in accounts.users())
+        assertEquals(303, call("/add", mapOf("name" to " Sam ", "password" to "long & enough+pw")).first); assertEquals("sam" , accounts.userFor(login("long & enough+pw", "sam").token)); assertTrue("sam" in call("/?done=added").second)
+        call("/add", mapOf("name" to "alex", "password" to "stolen password")).let { (s, t) -> assertEquals(400, s); assertTrue("already" in t) }; login()
+        call("/add", mapOf("name" to "<b>x", "password" to "long enough pw")).let { (s, t) -> assertEquals(400, s); assertFalse("<b>x" in t) }
+        val phone = login().token; assertEquals(303, call("/password", mapOf("name" to "alex", "password" to "another password")).first); assertNull(accounts.userFor(phone)); login("another password")
+        assertEquals(303, call("/remove", mapOf("name" to "sam")).first); assertEquals(setOf("alex"), accounts.users().keys)
+        call("/signout", emptyMap()); assertFalse("alex" in call("/").second)
+        // The page's password isn't an app account, and wrong ones are limited.
+        repeat(9) { call("/signin", mapOf("password" to "wrong wrong")) }; assertTrue("Wait 15 minutes" in call("/signin", mapOf("password" to "owner password")).second)
+        AdminAccount(folder).reset(); assertTrue("Setup code" in call("/").second); cookie = signedIn; assertFalse("alex" in call("/").second)
+        admin.stop()
     }
 
     @Test fun chainMenus() {
@@ -403,7 +453,7 @@ class ServerTest {
         foods.first().let { assertTrue(it.perServing.kcal in 430.0..560.0, "${it.perServing}"); assertTrue("your own AI" in it.note!! && "1 toasted bun" in it.serving, it.serving) }
         // Looked up again: the saved menu, at once, and only a stale one is checked.
         fun lookUp() = m.restaurant("square cafe", Macros(), "").let { it to m.lookedUp("square cafe", it)!! }
-        fun settled(): Pair<List<Food>, MenuInfo> { repeat(200) { lookUp().let { if (!it.second.checking) return it }; Thread.sleep(20) }; error("still checking") }
+        fun settled(): Pair<List<Food>, MenuInfo> { repeat(200) { if (!lookUp().second.checking) return lookUp(); Thread.sleep(20) }; error("still checking") }
         val visits = web.requestCount; val questions = asked.size
         lookUp().let { (f, i) -> assertEquals(20, f.size); assertFalse(i.checking); assertEquals(now, i.checked) }; assertEquals(visits, web.requestCount)
         now += 2 * 3_600_000; assertTrue(lookUp().second.checking); settled().let { assertEquals(now, it.second.checked) }

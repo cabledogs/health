@@ -3,7 +3,7 @@
 Does the AI work for the app: works out nutrition from photos of food and labels, understands spoken meals, and searches the web for foods and restaurant menus.
 It can use an AI on your own graphics card, Google Gemini, or both. A Gemini API key stays here and never goes on the phone.
 
-It is one Docker container that uses only port 1987, so it won't clash with other containers.
+It is one Docker container that uses port 1987, and 1988 for an account page at home, so it won't clash with other containers.
 
 ## Start the container
 
@@ -28,7 +28,7 @@ read -rsp "Paste your Gemini API key, then press Enter: " K && echo "GEMINI_API_
 docker build -t macrotrack-server build
 ```
 ```bash
-docker run -d --name macrotrack-server --restart unless-stopped -p 1987:1987 --user 99:100 --env-file key.env -v /mnt/user/appdata/macrotrack/data:/data macrotrack-server
+docker run -d --name macrotrack-server --restart unless-stopped -p 1987:1987 -p 1988:1988 --user 99:100 --env-file key.env -v /mnt/user/appdata/macrotrack/data:/data macrotrack-server
 ```
 Then create your account as described under [Accounts](#accounts). Your accounts are kept in `data`.
 
@@ -39,6 +39,16 @@ bash /mnt/user/appdata/macrotrack/build/update.sh
 ```
 
 ## Accounts
+
+The easiest way is the account page, at `http://` followed by the server's address and `:1988`, such as `http://192.168.1.10:1988`. On Unraid it also opens from the container's icon, under **WebUI**. There you can add people, change passwords and remove accounts.
+
+The first time, it asks for a setup code and lets you choose the page's own password. The update script shows the code, and so does `docker exec macrotrack-server admin code`. Forgot the password? `docker exec macrotrack-server admin reset` lets you choose a new one and leaves everyone's account as it is.
+
+The page is meant for home only. It refuses anything that comes through a reverse proxy or a domain name, so don't forward port 1988 or add it to Nginx Proxy Manager. It uses plain `http`, so what you type isn't encrypted on your own network.
+
+If you start the container by hand, add `-p 1988:1988` to the `docker run` command to get the page.
+
+### From the command line
 
 Create an account, using any name you like in place of `myname`. It asks for a password of at least 10 characters, and nothing shows as you type.
 
@@ -103,6 +113,10 @@ Once a day, and when it first starts, the server refreshes the list of chains an
 looks a place up and the last check is over an hour old: they get the saved menu right away, and changes show up in the app when they're found. When a page has changed,
 your own AI reads what's new on it, or Gemini reads all of it if there is no AI at home or it fails. For places added by website, that covers the menu and nutrition pages found there. Anything that fails is retried hourly, up to four times. New dishes are marked "New on the menu" in the app for 30 days and listed in `docker logs macrotrack-server`.
 The starting five don't publish nutrition, so their numbers are estimates. Published numbers are used where a restaurant has them, and the app says which is which. If a page can't be read, the last menu is kept.
+
+Some restaurants' websites refuse anything but a person's browser. For those, the server looks for the menu on [Allmenus](https://www.allmenus.com) around Cincinnati and Bonita Springs, says so in the app, and
+goes back to the restaurant's own site as soon as it answers. Such a copy can be out of date. In the app, "Open its website and read it here" opens the site on the phone and sends its current menu to the server, which then keeps that one.
+Valle Escondido's menu comes with the app, because its site refuses servers. Its numbers are estimates of what the menu says is on each plate.
 
 To add a restaurant from the app, open Eat out and enter its website. The server looks through the site for nutrition and menu pages, PDFs included, and follows the
 restaurant from then on. Your own AI reads a menu piece by piece, which can take a while; the dishes it has so far can already be looked up, and it stops whenever someone logs a meal. Adding a website counts as one request toward `DAILY_LIMIT`. Links to devices on your home network are refused.
