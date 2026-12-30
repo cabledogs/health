@@ -462,10 +462,21 @@ class AppTest {
 
     @Test fun orderGuides() {
         val m = ready(); rule.runOnIdle { m.go(Tab.EAT_OUT) }; waitFor("Compare fast food by protein and calories")
-        rule.onNodeWithText("Restaurant").performTextInput("Taco Bell"); tap("What to ask for at Taco Bell"); shot("53-order-guide")
+        rule.onNodeWithText("Restaurant").performTextInput("Taco Bell"); tap("More ideas for Taco Bell"); shot("53-order-guide")
         assertEquals("https://cheatdaydesign.com/taco-bell-nutrition-guide/", org.robolectric.Shadows.shadowOf(rule.activity).nextStartedActivity.dataString)
-        rule.onNodeWithText("Taco Bell").performTextReplacement("Skyline Chili"); rule.onAllNodesWithText("What to ask for", substring = true).assertCountEquals(0)
+        rule.onNodeWithText("Taco Bell").performTextReplacement("Skyline Chili"); rule.onAllNodesWithText("More ideas for", substring = true).assertCountEquals(0)
         assertEquals("https://cheatdaydesign.com/mcdonalds-nutrition-guide/", OrderGuides.find("mcdonald's")); assertEquals("https://cheatdaydesign.com/kfc-nutrition-guide/", OrderGuides.find("KFC")); assertEquals(null, OrderGuides.find("Subs")); assertEquals(null, OrderGuides.find(""))
+    }
+
+    @Test fun swaps() {
+        val m = ready(); rule.runOnIdle { m.go(Tab.EAT_OUT) }; waitFor("Restaurant"); rule.onNodeWithText("Restaurant").performTextInput("taco bell")
+        tap("Chicken Quesadilla Combo"); rule.onNodeWithText("Double grilled chicken in the quesadilla").performScrollTo().assertIsDisplayed(); shot("54-order-swap")
+        tap("Log it"); until { m.overlay is Overlay.Review }; assertEquals(4, m.drafts.size); assertEquals(54.0, m.drafts.sumOf { it.total.protein }, 1.5); rule.runOnIdle { m.saveDrafts() }; until { m.state.foods.size == 4 }
+        // A dish that comes with fries offers this menu's own vegetables, and the swap comes off the total.
+        rule.mainClock.advanceTimeBy(6000); rule.runOnIdle { m.go(Tab.EAT_OUT); m.findDishes("TGI Fridays", "cheeseburger") }; waitFor("Cheeseburger with Seasoned Fries"); until { rule.onAllNodesWithText("Comes with", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodesWithText("Comes with", substring = true)[0].performScrollTo(); shot("55-side-swap"); rule.onAllNodesWithText(", saves ", substring = true)[0].performScrollTo().performClick(); until { m.overlay is Overlay.Review }; assertTrue("instead of" in m.drafts.single().name)
+        // The combo builder offers it too.
+        rule.runOnIdle { m.overlay = null; m.startCombo(ComboOrder("McDonald's", main = "Big Mac")) }; waitFor("More protein, fewer calories"); shot("56-combo-swap"); tap("Big Mac Meal"); tap("Log it"); until { m.overlay is Overlay.Review }; assertEquals("McCrispy Strips (4 pc), no sauce", m.drafts[0].name); assertEquals(null, m.combo)
     }
 
     @Test fun friends() {

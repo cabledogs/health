@@ -1,0 +1,290 @@
+# Higher-protein versions of usual orders. See Swaps.kt.
+# place|menu name in restaurants.tsv|where the numbers are from
+# swap|what's usually ordered
+# usual or better|quantity|@item in restaurants.tsv, or name;kcal;carbs;fat;protein. A ~ in front means it's estimated.
+# drink|size of the regular soda that a diet drink replaces
+# say|what to ask for
+place|Taco Bell|Cheat Day Design's Taco Bell guide, December 2026
+swap|Chicken Quesadilla Combo
+usual|1|Chicken Quesadilla;500;44;24;26
+usual|1|Crunchy Taco;170;13;9;7
+better|1|~Chicken Quesadilla, no creamy jalapeño sauce;430;43;17;26
+better|1|~Extra grilled chicken (about 2 oz);90;0;2;17
+better|1|~Crunchy Taco with chicken;150;13;6;11
+drink|LARGE
+say|Double grilled chicken in the quesadilla
+say|No creamy jalapeño sauce, with green or red sauce instead
+say|Grilled chicken in place of the beef in the taco
+swap|3 Soft Taco Supremes
+usual|3|Soft Taco Supreme;200;21;9;9
+better|3|Chicken Soft Taco, fresco style;140;17;3;10
+drink|LARGE
+say|Grilled chicken in place of the beef
+say|Make them fresco style: pico de gallo in place of the cheese and sour cream
+swap|Grilled Cheese Burrito
+usual|1|Grilled Cheese Burrito;690;68;36;25
+better|1|Cantina Chicken Rolled Quesadilla;570;46;28;33
+say|The Cantina Chicken Rolled Quesadilla in place of the burrito
+say|Skip the dipping sauces
+place|McDonald's|Cheat Day Design's McDonald's guide, February 2026, and published menus
+swap|Big Mac Meal
+usual|1|@Big Mac
+usual|1|Medium Fries;320;43;15;5
+better|1|McCrispy Strips (4 pc), no sauce;460;24;23;40
+better|1|Apple Slices;15;4;0;0
+drink|MEDIUM
+say|4 McCrispy Strips in place of the burger
+say|Apple slices in place of the fries
+say|No dipping sauce, or mustard
+swap|Sausage McMuffin with Egg
+usual|1|Sausage McMuffin with Egg;480;30;31;20
+better|1|Egg McMuffin;310;30;13;17
+better|1|~Extra egg;70;0;5;6
+say|An Egg McMuffin, which has lean ham in place of the sausage
+say|Add an extra egg
+place|Wendy's|Wendy's and Cheat Day Design's Wendy's guide
+swap|Dave's Single Combo
+usual|1|@Dave's Single
+usual|1|@Medium French Fries
+better|1|Grilled Chicken Ranch Wrap;410;40;16;27
+better|1|Small Chili;290;31;12;17
+drink|MEDIUM
+say|The Grilled Chicken Ranch Wrap in place of the burger
+say|A small chili in place of the fries
+place|Burger King|Cheat Day Design's Burger King guide, February 2025, and published menus
+swap|Whopper Meal
+usual|1|@Whopper
+usual|1|@Medium French Fries
+better|1|Royal Crispy Chicken Sandwich, no Royal Sauce;440;54;15;31
+better|1|@Garden Side Salad
+drink|MEDIUM
+say|The Royal Crispy Chicken with no Royal Sauce
+say|A side salad in place of the fries. If yours has none, skip the side
+place|Chick-fil-A|Chick-fil-A's nutrition page, December 2026
+swap|Chicken Sandwich Meal
+usual|1|Chicken Sandwich;420;41;16;29
+usual|1|Medium Waffle Fries;420;45;24;5
+usual|1|Chick-fil-A Sauce;140;6;13;0
+better|1|Grilled Nuggets (12 ct);200;2;4.5;38
+better|1|Medium Fruit Cup;70;16;0;1
+better|1|Zesty Buffalo Sauce;25;1;2.5;0
+drink|MEDIUM
+say|12 grilled nuggets in place of the sandwich
+say|A fruit cup in place of the fries
+say|Zesty Buffalo sauce in place of Chick-fil-A Sauce
+swap|Spicy Deluxe Meal
+usual|1|Spicy Deluxe Sandwich;540;46;24;34
+usual|1|Medium Waffle Fries;420;45;24;5
+better|1|Grilled Chicken Sandwich;390;45;11;28
+better|1|Extra Grilled Filet;110;1;2;21
+better|1|Medium Fruit Cup;70;16;0;1
+drink|MEDIUM
+say|The Grilled Chicken Sandwich with an extra grilled filet
+say|A fruit cup in place of the fries
+swap|Sausage, Egg & Cheese Biscuit
+usual|1|Sausage, Egg & Cheese Biscuit;620;38;42;22
+better|1|Egg White Grill;300;29;8;27
+say|The Egg White Grill in place of the biscuit
+place|KFC|Cheat Day Design's KFC guide, January 2026, and published menus
+swap|2 Piece Extra Crispy Meal
+usual|1|Extra Crispy Breast;530;18;35;35
+usual|1|Extra Crispy Drumstick;170;5;12;10
+usual|1|@Mashed Potatoes with Gravy
+usual|1|@Biscuit
+better|2|Original Recipe Breast;390;11;21;39
+better|1|@Green Beans
+drink|MEDIUM
+say|Two Original Recipe breasts in place of the Extra Crispy breast and drumstick
+say|Green beans in place of the potatoes, and no biscuit
+swap|Chicken Sandwich
+usual|1|@Kentucky Fried Chicken Sandwich
+better|1|Chicken Nuggets (12 pc), no sauce;420;24;18;36
+better|1|@Green Beans
+say|12 nuggets in place of the sandwich
+say|Green beans on the side, and hot sauce for dipping
+place|Popeyes Louisiana Kitchen|Popeyes' nutrition guide
+swap|Chicken Sandwich Combo
+usual|1|@Chicken Sandwich-classic
+usual|1|@Cajun Fries (Reg)
+better|1|@Tenders - Blackened (5 Pieces)
+better|1|@Mashed Potatoes with Cajun Gravy (Reg)
+drink|MEDIUM
+say|5 blackened tenders in place of the sandwich
+say|Mashed potatoes in place of the fries
+say|Skip the ranch
+place|Arby's|Arby's nutrition guide, January 2027
+swap|Double Beef 'n Cheddar Meal
+usual|1|Double Beef 'n Cheddar;630;48;32;39
+usual|1|Medium Curly Fries;410;49;22;5
+better|2|Steak Nuggets (9);240;3;10;36
+better|1|Applesauce;45;13;0;0
+drink|MEDIUM
+say|Two orders of 9 Steak Nuggets in place of the sandwich
+say|Applesauce in place of the fries
+swap|Classic Roast Beef Meal
+usual|1|Classic Roast Beef;360;37;14;23
+usual|1|Medium Curly Fries;410;49;22;5
+better|1|Double Roast Beef;510;38;24;38
+drink|MEDIUM
+say|The Double Roast Beef, and no fries
+place|Subway|Subway's nutrition guide, October 2026
+swap|Footlong Philly
+usual|2|6" Steak Philly;510;43;25;28
+better|2|6" Grilled Chicken, no cheese or sauce;300;40;5;26
+better|2|Extra Grilled Chicken;80;1;2;16
+say|A footlong Grilled Chicken with double meat
+say|No cheese, and mustard or vinegar in place of creamy sauce
+swap|6" Chicken & Bacon Ranch
+usual|1|6" Chicken & Bacon Ranch;580;44;29;35
+better|1|6" Grilled Chicken, no cheese or sauce;300;40;5;26
+better|1|Extra Grilled Chicken;80;1;2;16
+say|A 6" Grilled Chicken with double meat
+say|No cheese, and mustard or vinegar in place of ranch
+place|Chipotle Mexican Grill|Chipotle's nutrition guide
+swap|Loaded Chicken Burrito
+usual|1|@Flour Tortilla (burrito)
+usual|1|@Chicken
+usual|1|@Cilantro-Lime White Rice
+usual|1|@Black Beans
+usual|1|@Cheese
+usual|1|@Guacamole (topping/side)
+better|2|@Chicken
+better|1|@Black Beans
+better|1|@Fajita Vegetables
+better|1|@Fresh Tomato Salsa
+say|A bowl in place of the burrito
+say|Double chicken
+say|Fajita vegetables in place of the rice
+say|Fresh tomato salsa in place of the cheese and guacamole
+place|Panda Express|Cheat Day Design's Panda Express guide, December 2026, and published menus
+swap|Orange Chicken Plate with Chow Mein
+usual|2|@Orange Chicken
+usual|1|@Chow Mein (Side)
+better|2|Grilled Teriyaki Chicken;280;13;9;38
+better|1|Super Greens (Side);180;17;9;8
+drink|MEDIUM
+say|Grilled Teriyaki Chicken for both entrees, with the sauce on the side
+say|All Super Greens in place of the noodles
+place|Five Guys|Five Guys' nutrition guide
+swap|Little Cheeseburger and Little Fries
+usual|1|@Little Cheeseburger
+usual|1|@Little Five Guys Style
+better|1|Cheeseburger in a lettuce wrap;740;1;56;48
+drink|MEDIUM
+say|A regular cheeseburger, which has two patties, in a lettuce wrap
+say|No fries
+place|In-N-Out Burger|In-N-Out's nutrition guide
+swap|Cheeseburger and Fries
+usual|1|@Cheeseburger w/ Onion
+usual|1|@French Fries
+better|1|@Double-Double Protein Style
+drink|MEDIUM
+say|A Double-Double, Protein Style: lettuce in place of the bun
+say|No fries. Mustard in place of spread cuts more
+place|Raising Cane's|Published menus
+swap|The Box Combo
+usual|1|@The Box Combo (4 Fingers)
+better|2|@3 Chicken Fingers
+say|6 chicken fingers by themselves
+say|No fries, toast or sauce
+say|Many places also make them "naked", with no breading, which cuts more
+place|Culver's|Culver's nutrition guide
+swap|Crispy Chicken Sandwich Basket
+usual|1|@Crispy Chicken Sandwich
+usual|1|@Crinkle Cut Fries, Medium
+better|1|@Grilled Chicken Sandwich
+better|1|@Steamed Broccoli
+drink|MEDIUM
+say|The Grilled Chicken Sandwich
+say|Steamed broccoli in place of the fries
+place|Whataburger|Published menus
+swap|Whataburger Meal
+usual|1|@Whataburger
+usual|1|@Medium French Fries
+better|1|@Grilled Chicken Sandwich
+drink|MEDIUM
+say|The Grilled Chicken Sandwich, and no fries
+place|Starbucks|Published menus
+swap|Croissant and Caramel Frappuccino
+usual|1|@Butter Croissant
+usual|1|@Grande Caramel Frappuccino
+better|1|@Turkey Bacon, Cheddar & Egg White Sandwich
+better|1|@Egg White & Roasted Red Pepper Egg Bites
+say|The turkey bacon and egg white sandwich, with egg white bites
+say|Plain coffee or cold brew in place of the Frappuccino
+place|Zaxby's|Published menus
+swap|Kickin' Chicken Sandwich Meal
+usual|1|@Kickin' Chicken Sandwich
+usual|1|@Crinkle Fries (Regular)
+better|1|@Grilled House Zalad
+drink|MEDIUM
+say|The House Zalad with grilled chicken
+say|Dressing on the side
+place|Wingstop|Published menus
+swap|Boneless Garlic Parmesan Wings and Fries
+usual|1|@Boneless Wings - Garlic Parmesan (8 pc)
+usual|1|@Large Fries
+better|1|@Classic Wings - Plain (8 pc)
+drink|MEDIUM
+say|Classic bone-in wings, plain or with a dry rub
+say|Veggie sticks without the ranch in place of the fries
+place|Jimmy John's|Published menus
+swap|#5 Vito and Chips
+usual|1|@#5 Vito (Regular)
+usual|1|@Jimmy Chips (Regular)
+better|1|@Unwich #12 Beach Club (Lettuce Wrap)
+drink|MEDIUM
+say|The #12 Beach Club as an Unwich: lettuce in place of the bread
+say|No chips
+place|Buffalo Wild Wings|Buffalo Wild Wings' nutrition guide
+swap|Grilled Chicken Sandwich and Fries
+usual|1|@Grilled Classic Chicken Sandwich
+usual|1|@Crispy Battered French Fries (Regular)
+better|1|@5 count Grilled Chicken Dippers
+better|1|@Carrots & Celery Sticks
+drink|MEDIUM
+say|5 grilled chicken dippers in place of the sandwich
+say|Carrots and celery in place of the fries, with no ranch
+place|Skyline Chili|Skyline's 2019 nutrition guide
+swap|Regular 3-Way
+usual|1|@3-Way-regular
+better|1|@Chili Cheese Bowl
+better|2|@Full Side of Chicken
+say|A chili cheese bowl in place of the 3-way, which leaves out the spaghetti
+say|Two sides of chicken
+swap|2 Cheese Coneys
+usual|2|@Cheese Coney
+better|1|@Chili Bowl with Beans
+better|1|@Greek Salad with Chicken
+say|A chili bowl with beans, and a Greek salad with chicken
+place|Gold Star Chili|Gold Star's nutrition guide
+swap|2 Cheese Coneys
+usual|2|@Cheese Coney - Mustard & Onion
+better|1|@16 oz Bowl with Beans
+say|A 16 oz bowl of chili with beans in place of the coneys
+place|Frisch's Big Boy|Frisch's 2017 and 2018 nutrition guides
+swap|Big Boy and Fries
+usual|1|@Big Boy
+usual|1|@French Fries
+better|1|@Cobb Salad
+better|1|@Green Beans
+drink|MEDIUM
+say|The Cobb Salad with dressing on the side
+say|Green beans in place of the fries
+place|Cracker Barrel|Published menus
+swap|Country Fried Steak and Hashbrown Casserole
+usual|1|@Country Fried Steak
+usual|1|@Loaded Hashbrown Casserole (Side)
+better|1|@Grilled Chicken Tenderloins
+better|1|@Pinto Beans (Side)
+better|1|@Turnip Greens (Side)
+say|Grilled chicken tenderloins in place of the fried steak
+say|Pinto beans and turnip greens for your sides
+place|Red Lobster|Published menus
+swap|Popcorn Shrimp and Caesar Salad
+usual|1|@Crunchy Popcorn Shrimp
+usual|1|@Classic Caesar Salad (Side)
+better|1|@Wood-Grilled Salmon
+better|1|@Broccoli (Side)
+say|Wood-grilled salmon in place of the fried shrimp
+say|Broccoli in place of the Caesar salad

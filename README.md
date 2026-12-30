@@ -18,4 +18,6 @@ Restaurant menus come from the [US Restaurant Chains Nutrition dataset](https://
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) with some items removed (`tools/build_restaurants.py`), from the
 nutrition guides of Gold Star Chili and Skyline Chili, from [MenuStat](https://data.cityofnewyork.us/d/qgc5-ecnb) (New York City) for Frisch's, and from USDA. The home server also shows
 Nutrition data: [HealthyFastFood](https://healthyfastfood.org).
+Higher-protein orders (`core/src/main/resources/swaps.txt`) use the nutrition guides of Arby's, Chick-fil-A and Subway, the menus above, and the
+chain guides on [Cheat Day Design](https://cheatdaydesign.com/fast-food-calculator/). Each one says where its numbers are from and which are estimated.
 Barcode data comes from Open Food Facts (ODbL) and USDA. Exercise estimates use MET values.

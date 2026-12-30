@@ -816,6 +816,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** Opens the dish for checking before it's logged. */
     fun cookIdea(i: PlanIdea) { meal = planMeal ?: mealNow; review(i.foods, "") }
+    /** Logs the higher-protein version of an order in place of what was being put together. */
+    fun useSwap(s: OrderSwap) { comboJob?.cancel(); if (combo?.forButton != true) prompt = ""; combo = null; meal = null; review(s.better, "") }
     /** Something a friend sent, as if it was just picked. */
     fun useShared(i: PlanIdea) { meal = null; review(i.foods, "") }
     fun keepIdea(i: PlanIdea) { keptIdeas = if (keptIdeas.any { it.name == i.name }) keptIdeas.filter { it.name != i.name } else listOf(i) + keptIdeas; prefs.ideas = keptIdeas }

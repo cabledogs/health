@@ -337,6 +337,7 @@ fun ComboScreen(m: AppModel) {
                 }
             }
             if (c.main != null) {
+                remember(place, c.main.name) { Swaps.forMain(place, c.main.name) }?.let { s -> Heading("More protein, fewer calories"); SwapCard(s) { m.useSwap(s) } }
                 Heading("Side")
                 Choices(c.sides.map { it.name } + Combos.NONE, c.side, { if (it == Combos.NONE) "No side" else it }) { m.changeCombo { copy(side = it) } }
                 if (c.sideSizes.isNotEmpty()) { Text("What size ${c.side!!.lowercase()}?"); Choices(c.sideSizes, c.sideSize, { it.label }) { m.changeCombo { copy(sideSize = it) } } }

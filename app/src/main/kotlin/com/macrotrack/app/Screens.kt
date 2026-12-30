@@ -234,11 +234,12 @@ fun EatOutScreen(m: AppModel) {
         }
         Button({ go() }, Modifier.fillMaxWidth(), enabled = name.isNotBlank()) { Text(if (lookUp) "Look it up" else "Find meals that fit") }
 
+        OrderSwaps(m, name)
         val web = LocalUriHandler.current
         val guide = OrderGuides.find(name)
         if (guide != null) {
-            OutlinedButton({ web.openUri(guide) }, Modifier.fillMaxWidth()) { Text("What to ask for at ${name.trim()}") }
-            Muted("Swaps for more protein or fewer calories, on ${OrderGuides.SITE}'s website")
+            OutlinedButton({ web.openUri(guide) }, Modifier.fillMaxWidth()) { Text("More ideas for ${name.trim()}") }
+            Muted("A guide to more swaps, on ${OrderGuides.SITE}'s website")
         } else if (name.isBlank()) TextButton({ web.openUri(OrderGuides.COMPARE) }) { Text("Compare fast food by protein and calories") }
 
         m.restaurant?.let { r ->
@@ -267,11 +268,13 @@ fun EatOutScreen(m: AppModel) {
                 }
                 if (r.results.isNotEmpty()) Heading("Dishes")
             }
+            val sides = sideHelp(r)
             r.results.take(MOST_DISHES).forEachIndexed { i, s ->
                 if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Column {
                     FoodRow(s.food.name, s.food.serving, s.food.total)
                     s.food.note?.let { Muted(it) }
+                    sides.byDish[s.food]?.let { SideSwaps(m, it) }
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                         Text(when { !r.canJudge -> ""; s.fits && r.dish != null -> "Fits what's left today"; s.fits -> "Fits your budget"; else -> "Over on ${s.over.joinToString(" and ")}" }, style = MaterialTheme.typography.labelLarge,
                             color = if (s.fits) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
@@ -282,6 +285,7 @@ fun EatOutScreen(m: AppModel) {
                     }
                 }
             }
+            LighterSides(m, sides)
             if (m.hasServer && !r.fromWeb && r.dish == null) {
                 OutlinedButton({ m.findMeals(r.name, share, web = true) }, Modifier.fillMaxWidth()) { Text("Search the web with Gemini") }
                 Muted("Works for any restaurant, but probably needs billing turned on for your Gemini key.")
