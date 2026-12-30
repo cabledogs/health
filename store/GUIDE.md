@@ -64,7 +64,7 @@ Restaurant numbers can be estimates, and the app says when they are. Goals are e
 
 **Category:** Health & Fitness. **Contact email:** one you're happy to have shown on Play.
 
-**Pictures:** `icon.png` (app icon), `feature.png` (feature graphic), and the six numbered phone screenshots.
+**Pictures:** `icon.png` (app icon), `feature.png` (feature graphic), and the eight numbered phone screenshots.
 
 ---
 
