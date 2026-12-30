@@ -18,6 +18,8 @@ object MenuRanker {
     /** Best matches first. Whether something fits is worked out here, never taken from the data source. */
     fun rank(menu: List<Food>, budget: Macros, limit: Int = 12): List<Suggestion> = menu
         .filter { it.total.kcal >= 80 }
+        // Drinks, butter and sauces have next to no protein. They fit nearly any goal, and aren't a meal.
+        .let { all -> all.filter { it.total.protein >= 2.5 }.ifEmpty { all } }
         .distinctBy { it.name to it.serving }
         .map { judge(it, budget) to score(it.total, budget) }
         .sortedWith(compareByDescending<Pair<Suggestion, Double>> { it.first.fits }.thenByDescending { it.second })

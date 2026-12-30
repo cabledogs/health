@@ -29,10 +29,27 @@ PARTS = {
     "cor": ("Corn dog", "corn dog"), "grc": ("Grilled cheese sandwich, NFS", "grilled cheese"), "syr": ("Chocolate syrup", "chocolate syrup"), "ban": ("Banana, raw", "banana"),
     # Not in foods.tsv: usual recipes, per 100 g.
     "mol": ((165, 17, 9.5, 4.2), "mole sauce"), "brt": ((8, .5, .2, 1), "broth"), "pas": ((410, 47, 23, 5), "fried pastry"), "fla": ((145, 23, 4, 4.5), "flan"), "ckc": ((321, 25.5, 22.5, 5.5), "cheesecake"),
+    # Italian. Steaks are weighed cooked, about three quarters of the size on the menu.
+    "fil": ("Beef, steak, tenderloin", "cooked filet"), "nys": ("Beef, steak, strip, NS as to fat eaten", "cooked strip steak"), "del": ("Beef, steak, ribeye, NS as to fat eaten", "cooked ribeye"), "wag": ((330, 0, 26, 24), "cooked wagyu"),
+    "srb": ((375, 0, 30, 26), "short rib"), "pst": ("Pasta, cooked", "pasta"), "gno": ("Gnocchi, potato", "gnocchi"), "ris": ((156, 20, 6.5, 4.5), "risotto"), "pol": ("Cornmeal mush, fat added", "polenta"),
+    "ckp": ("Restaurant, Italian, chicken parmesan without pasta", "breaded chicken with sauce and cheese"), "sau": ("Spaghetti sauce", "red sauce"), "vsc": ((150, 7, 12.5, 2.5), "vodka sauce"), "bol": ((132, 6, 8.5, 8), "bolognese"),
+    "bec": ("White sauce or gravy", "bechamel"), "mar": ((90, 8, 5, 1.5), "marsala sauce"), "dem": ("Gravy, beef", "demi-glace"), "pep": ((190, 5, 18, 2), "cream sauce"), "chm": ((358, 3, 38, 1), "chimichurri"), "pes": ("Pesto sauce", "pesto"),
+    "ali": ("Mayonnaise, regular", "aioli"), "blu": ("Blue or roquefort cheese dressing", "gorgonzola dressing"), "evo": ("Olive oil", "olive oil"), "btr": ("Butter, stick", "butter"), "bal": ((262, 65, 0, .5), "balsamic reduction"), "hon": ("Honey", "honey"), "jam": ("Jam", "fig"),
+    "par": ("Cheese, Parmesan, hard", "parmesan"), "fmz": ("Cheese, Mozzarella, NFS", "mozzarella"), "ric": ("Cheese, Ricotta", "ricotta"), "msc": ((434, 4.5, 44, 5), "mascarpone"), "bur": ((292, 2, 24, 17), "burrata"), "gor": ("Cheese, Blue or Roquefort", "gorgonzola"),
+    "smn": ("Fish, salmon, grilled", "salmon"), "cal": ("Calamari, cooked", "calamari"), "fca": ("Calamari, fried", "fried calamari"), "fve": ((200, 20, 12, 3), "fried vegetables"), "cla": ("Clams, steamed or boiled", "clams"), "msl": ("Mussels", "mussels"), "lob": ("Lobster", "lobster"),
+    "pro": ("Ham, prosciutto", "prosciutto"), "tom": ("Tomatoes, raw", "tomatoes"), "aru": ("Lettuce, arugula, raw", "arugula"), "cro": ("Croutons", "croutons"), "brs": ("Bread, sour dough, toasted", "grilled bread"), "bro": ("Broccoli, cooked, from restaurant", "broccolini"),
+    "bru": ("Brussels sprouts, fresh, cooked, fat added", "brussels sprouts"), "car": ("Carrots, cooked, from restaurant", "carrots"), "msh": ("Potato, mashed, from restaurant", "whipped potatoes"), "rpo": ("Potato, roasted, from fresh, peel eaten, made with oil", "roasted potatoes"),
+    "shm": ("Mushrooms, fresh, cooked with oil", "mushrooms"), "pnt": ("Pine nuts", "pine nuts"), "alm": ("Almonds, NFS", "almonds"),
+    # Drinks
+    "wre": ("Wine, red", "red wine"), "wwh": ("Wine, white", "white wine"), "wro": ("Wine, rose", "rosé"), "spk": ("Wine, white", "prosecco"), "mos": ((88, 12, 0, .1), "moscato"), "gin": ("Gin", "gin"), "vka": ("Vodka", "vodka"), "rum": ("Rum", "rum"), "teq": ("Tequila", "tequila"), "whi": ("Whiskey", "bourbon"),
+    "liq": ("Liqueur", "liqueur"), "ape": ((140, 20, 0, 0), "aperitivo"), "cam": ((245, 24, 0, 0), "campari"), "ver": ((150, 14, 0, 0), "vermouth"), "crl": ((327, 25, 13, 3), "cream liqueur"), "sug": ((260, 65, 0, 0), "syrup"), "lem": ("Lemon juice, 100%, freshly squeezed", "lemon juice"),
+    "orj": ("Orange juice, 100%, NFS", "blood orange juice"), "esp": ("Coffee, espresso", "espresso"), "sod": ((0, 0, 0, 0), "soda water"),
+    "ber": ("Blackberries, raw", "berries"), "bee": ("Beer", "lager"), "lit": ((27, .9, 0, .3), "light beer"), "ult": ((26.8, .73, 0, .17), "light beer"), "ipa": ((59, 5, 0, .5), "ipa"), "ale": ((51, 4.5, 0, .5), "red ale"),
 }
 RB = "rice120 bean120 "; SIDE = "let40 gua45 pic30 "; TORT = "tc78 "; DINNER = RB + SIDE + TORT
 CHIMI = "tf110 oil22 que75 bean120 rice120 let30 gua45 sc30 pic30"; JUMBO = "tf115 oil8 chs70 let30 gua45 sc30 pic30"; LQ = "tf70 oil5 chs50 let25 gua30 sc25 pic25"
 SHELL = "tf90 oil22 let100 "; NACHO = "chip115 "; TOP = "let30 gua45 sc30 "
+CS = "let120 cae45 par15 cro20"; WP = "msh200 msc25 btr10"; RP = "rpo200 par10"
 MENUS = {"Valle Escondido": f"""
 # Appetizers
 Poblano Dip: que170 rel40
@@ -72,7 +89,10 @@ House Salad: let120 pic50 chs25
 Guacamole Salad: let70 gua60 pic30
 Warm Cancun Salad: let150 shr100 crb75 mus50 spi50 crn40 pic40 avo50 chs35 chip25
 Fajita Taco Salad: {SHELL}stk75 chk75 veg90 blk90 pic40 chs35
-Warm Fajita Salad: let150 chk115 veg110 cae45 chs35 avo50 pic40 chip25
+Warm Chicken Fajita Salad: let150 chk115 veg110 cae45 chs35 avo50 pic40 chip25
+Warm Steak Fajita Salad: let150 stk115 veg110 cae45 chs35 avo50 pic40 chip25
+Warm Shrimp Fajita Salad: let150 shr115 veg110 cae45 chs35 avo50 pic40 chip25
+Warm Fish Fajita Salad: let150 til115 veg110 cae45 chs35 avo50 pic40 chip25
 # Lunch
 Lunch Taco Salad (chicken): {SHELL}shc85 bean80 chs30 pic30 sc30 gua35
 Lunch Taco Salad (ground beef): {SHELL}gb85 bean80 chs30 pic30 sc30 gua35
@@ -313,25 +333,116 @@ Churros & Ice Cream: pas85 syr20 ice90
 Flan: fla150
 Banana Chimichanga: ban100 tf55 oil12 ice90 syr30
 Cheesecake Chimichanga: ckc110 tf55 oil12 syr30
+""", "Giulietta's": f"""
+# Bread and antipasti
+Bread Service, Classic: brd140 evo30 bal15
+Whipped Ricotta: ric115 hon20 brs100 evo10
+Beef Carpaccio: fil70 ali25 aru30 par15
+Imported Burrata: bur115 pes35 tom80 bal15 evo10
+Fritto Misto: fca130 fsh60 fve60 ali40
+Lobster Arancini: ris170 brs25 oil15 lob50 msc25
+# Salads
+Caesar Salad: {CS}
+Wedge alla Grigia: let180 blu60 bac25 tom40 bal10
+# Pastas
+Rigatoni alla Vodka: pst260 vsc170 par20
+Rigatoni alla Vodka with Chicken: pst260 vsc170 par20 chk140
+Rigatoni alla Vodka with Shrimp: pst260 vsc170 par20 shr110 evo5
+Linguine al Limone: pst260 btr25 evo12 par20 ric40 cro15
+Linguine al Limone with Chicken: pst260 btr25 evo12 par20 ric40 cro15 chk140
+Linguine al Limone with Shrimp: pst260 btr25 evo17 par20 ric40 cro15 shr110
+Lasagna Bolognese Rotolo: pst150 bol150 bec80 par15 fmz50
+Frutti di Mare: pst240 cla40 msl50 shr70 cal60 sau110 evo25
+Short Rib Tortelloni: pst170 srb90 ric50 par15 btr25
+# Steaks
+Filet Mignon (8 oz), steak only: fil170 btr5
+Filet Mignon (8 oz) with Caesar and whipped potatoes: fil170 btr5 {CS} {WP}
+Filet Mignon (8 oz) with Caesar and roasted potatoes: fil170 btr5 {CS} {RP}
+NY Strip (14 oz), steak only: nys298 btr5
+NY Strip (14 oz) with Caesar and whipped potatoes: nys298 btr5 {CS} {WP}
+NY Strip (14 oz) with Caesar and roasted potatoes: nys298 btr5 {CS} {RP}
+Delmonico Ribeye (16 oz), steak only: del340 btr5
+Delmonico Ribeye (16 oz) with Caesar and whipped potatoes: del340 btr5 {CS} {WP}
+Delmonico Ribeye (16 oz) with Caesar and roasted potatoes: del340 btr5 {CS} {RP}
+Australian Wagyu NY Strip (12 oz), steak only: wag255 btr5
+Australian Wagyu NY Strip (12 oz) with Caesar and whipped potatoes: wag255 btr5 {CS} {WP}
+Australian Wagyu NY Strip (12 oz) with Caesar and roasted potatoes: wag255 btr5 {CS} {RP}
+# Additions
+Garlic Herb Butter: btr28
+Truffle Butter: btr28
+Italian Chimichurri: chm45
+Green Peppercorn Sauce: pep60
+Gorgonzola & Peppers: gor40 veg50
+Scampi: shr85 btr20
+# Mains
+Chicken Parmigiana: ckp230 pst180 sau100 fmz40
+Chicken Marsala: chk200 mar110 shm60 pro15 gno150 btr15 evo10
+Faroe Island Salmon: smn170 ris180 gor25 bro85 pnt12 hon10
+Amarone Braised Short Rib: srb180 pol200 msc20 car85 dem60
+# Sides
+Crispy Brussels Sprouts: bru170 jam20 alm15 bac20 evo10
+Roasted Potatoes: {RP}
+Charred Broccolini: bro150 cro10 par10
+Balsamic Roasted Mushrooms: shm170 bal15 evo8
+Mascarpone Whipped Potatoes: {WP}
+# Drinks
+Verona Spritz: ape65 orj30 spk90
+La Scala Spritz: liq40 spk90 lem15
+Juliet: gin45 liq20 ber25 lem25 sug15
+La Dolce Mora: wre90 liq30 ber25 lem25 sug10
+Amalfi: liq30 rum45 ver25 sod60
+Rosso Veronese: teq50 orj30 lem25 ape20 sug15
+Romeo's Negroni: gin30 cam30 ver30
+Nocino Old Fashioned: whi60 liq15 sug10
+Espresso Martini: vka45 esp30 crl30 sug5
+Bacio Amaro (no alcohol): sug30 sod120
+Phony Negroni (no alcohol): sug30 sod120
+Spritz Botanico (no alcohol): sug20 sod150
+Aperol Spritz-ish (no alcohol): sug30 sod150
+Benton Lane Pinot Noir (6 oz glass): wre177
+Nino Negri Quadrio Valtellina Superiore (6 oz glass): wre177
+Vietti Tre Vigne Barbera d'Asti (6 oz glass): wre177
+Cecchi Chianti Classico (6 oz glass): wre177
+Pasqua Passimento Romeo & Juliet (6 oz glass): wre177
+Querciabella Mongrana Super Tuscan (6 oz glass): wre177
+Cusumano Nero d'Avola (6 oz glass): wre177
+Justin Cabernet Sauvignon (6 oz glass): wre177
+Terlato Pinot Grigio (6 oz glass): wwh177
+Inama Soave Classico (6 oz glass): wwh177
+Robert Mondavi Sauvignon Blanc (6 oz glass): wwh177
+Villa Antinori Toscano Bianco (6 oz glass): wwh177
+Daybreak White Blend (6 oz glass): wwh177
+Cave de Lugny Charme Chardonnay (6 oz glass): wwh177
+Freixenet Prosecco (6 oz glass): spk177
+Saracco Moscato d'Asti (6 oz glass): mos177
+Pasqua 11 Minutes Rosé (6 oz glass): wro177
+Peroni: bee355
+Miller Lite: lit355
+Michelob Ultra: ult355
+Stella Artois: bee355
+Rhinegeist Truth: ipa355
+Quaff On! Hoosier Red Ale: ale355
 """}
 
 out = []
 for place, dishes in MENUS.items():
-    seen = set()
+    seen = set(); drinks = False
     for line in dishes.strip().splitlines():
-        if line.startswith("#"): continue
+        if line.startswith("#"): drinks = line == "# Drinks"; continue
         name, parts = line.rsplit(": ", 1)
         assert name.lower() not in seen, name
         seen.add(name.lower())
-        total = [0.0] * 4; shown = {}
+        total = [0.0] * 4; shown = {}; rich = {}
         for p in parts.split():
             key, grams = re.fullmatch(r"([a-z]+)([\d.]+)", p).groups(); food, label = PARTS[key]; grams = float(grams)
             for i, v in enumerate(FOODS[food] if isinstance(food, str) else food): total[i] += v * grams / 100
             shown[label] = shown.get(label, 0) + grams
-        # Whole ounces of what matters; a spoon of something isn't worth listing.
-        big = [f"{max(1, round(g / 28.35))} oz {l}" for l, g in shown.items() if g >= 40 or len(shown) == 1][:7]
+            rich[label] = rich.get(label, 0) + (FOODS[food] if isinstance(food, str) else food)[0] * grams / 100
+        # Whole ounces of what matters; a spoon of something is only worth listing when it's rich.
+        big = [f"{max(1, round(g / (29.57 if drinks else 28.35)))} oz {l}" for l, g in shown.items() if g >= (25 if drinks else 40) or rich.get(l, 0) >= 100 or len(shown) == 1][:7]
         off = abs(4 * total[1] + 9 * total[2] + 4 * total[3] - total[0])
-        assert off <= max(40, total[0] * .12), (name, total)
+        # Alcohol has calories of its own.
+        assert drinks or off <= max(40, total[0] * .12), (name, total)
         out.append("\t".join([place, name, str(int(round(total[0] / 5) * 5))] + [str(round(v)) for v in total[1:]] + ["E", ", ".join(big)]))
 (RES / "local_menus.tsv").write_text("\n".join(out) + "\n", encoding="utf-8")
 print(len(out), "dishes")

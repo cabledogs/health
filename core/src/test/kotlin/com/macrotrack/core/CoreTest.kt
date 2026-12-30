@@ -11,8 +11,14 @@ class CoreTest {
     private fun I(q: Double, u: String?, f: String) = SpokenItem(q, u, f)
 
     @Test fun localMenus() {
+        for (n in listOf("Giulietta's", "giuliettas", "Giulietta's Italian Steakhouse")) assertEquals(80, LocalFoods.restaurant(n).size, n)
+        LocalFoods.restaurant("Giulietta's").let { r ->
+            assertTrue(LocalFoods.forgiving(r, "marsala").isNotEmpty()); assertTrue(LocalFoods.forgiving(r, "negroni").isNotEmpty()); assertEquals(4, Swaps.at("Giulietta's Italian Steakhouse").size)
+            // Drinks and butter aren't meals.
+            MenuRanker.rank(r, Macros(300.0, 30.0, 25.0, 40.0)).map { it.food.name }.let { n -> assertEquals(12, n.size); assertTrue(n.none { "glass" in it || "Butter" in it || it in listOf("Peroni", "Juliet", "Amalfi", "Rhinegeist Truth") }, "$n") }
+        }
         val menu = LocalFoods.restaurant("valle escondido harrison"); assertTrue(menu.size > 240); assertTrue(menu.all { it.perServing.kcal in 5.0..2000.0 && "Estimated" in it.note!! && it.serving.startsWith("1 order: ") })
-        assertTrue(LocalFoods.forgiving(menu, "chimichanga").size >= 8); assertTrue(LocalFoods.forgiving(menu, "burito mojado").isNotEmpty()); assertFalse(Combos.has(menu))
+        assertTrue(LocalFoods.forgiving(menu, "chimichanga").size >= 8); assertEquals(4, menu.count { it.name.startsWith("Warm") && it.name.endsWith("Fajita Salad") }); assertTrue(LocalFoods.forgiving(menu, "burito mojado").isNotEmpty()); assertFalse(Combos.has(menu))
         // Dishes that come with fries offer this menu's lighter sides.
         assertTrue(Swaps.sides(menu.first { it.name == "Cheeseburger with French Fries" }, menu, true).isNotEmpty())
     }

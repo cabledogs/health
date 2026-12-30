@@ -1,5 +1,5 @@
 Valle Escondido	Poblano Dip	370	18	29	8	E	6 oz cheese sauce, 1 oz stuffed pepper
-Valle Escondido	Valle Appetizer	1155	80	69	53	E	3 oz stuffed pepper, 4 oz chicken wings, 3 oz mozzarella sticks, 2 oz taquito
+Valle Escondido	Valle Appetizer	1155	80	69	53	E	3 oz stuffed pepper, 4 oz chicken wings, 3 oz mozzarella sticks, 2 oz taquito, 1 oz flour tortilla, 1 oz cheese
 Valle Escondido	Shrimp & Bacon	640	36	38	37	E	5 oz fried shrimp, 2 oz bacon, 1 oz barbecue sauce
 Valle Escondido	Cheese Dip with Pico de Gallo	285	15	23	6	E	6 oz cheese sauce, 2 oz pico de gallo
 Valle Escondido	Onion Rings	605	69	33	8	E	6 oz onion rings
@@ -7,7 +7,7 @@ Valle Escondido	Boneless Chicken Wings (8)	535	46	27	26	E	8 oz boneless wings
 Valle Escondido	Chicken Wings (8)	840	39	55	46	E	9 oz chicken wings
 Valle Escondido	Cheese Sticks	550	43	31	25	E	6 oz mozzarella sticks
 Valle Escondido	Ground Beef with Cheese Dip	420	14	32	17	E	6 oz cheese sauce, 3 oz seasoned ground beef
-Valle Escondido	Papas Locas	1080	90	67	28	E	8 oz french fries, 2 oz chorizo, 3 oz cheese sauce
+Valle Escondido	Papas Locas	1080	90	67	28	E	8 oz french fries, 2 oz chorizo, 3 oz cheese sauce, 1 oz cheese
 Valle Escondido	Spinach Dip	280	14	22	7	E	5 oz cheese sauce, 2 oz spinach
 Valle Escondido	Guacamole Dip	180	10	16	2	E	4 oz guacamole
 Valle Escondido	Rancho Dip	280	22	17	9	E	3 oz refried beans, 3 oz cheese sauce
@@ -22,39 +22,42 @@ Valle Escondido	Lunch Quesadilla con Chorizo	830	48	49	47	E	2 oz grilled chicken
 Valle Escondido	Lunch Fajita Quesadilla (chicken)	730	46	40	44	E	3 oz grilled chicken, 2 oz peppers and onions, 2 oz flour tortilla, 2 oz cheese
 Valle Escondido	Lunch Fajita Quesadilla (steak)	775	46	47	42	E	3 oz steak, 2 oz peppers and onions, 2 oz flour tortilla, 2 oz cheese
 Valle Escondido	Lunch Shrimp Fajita Quesadilla	655	47	37	34	E	3 oz grilled shrimp, 2 oz peppers and onions, 2 oz flour tortilla, 2 oz cheese
-Valle Escondido	Grilled Chicken Salad	935	54	50	62	E	3 oz flour tortilla, 4 oz lettuce, 5 oz grilled chicken, 1 oz peppers and onions, 1 oz pico de gallo, 1 oz cheese
-Valle Escondido	Grilled Steak Salad	1010	54	61	58	E	3 oz flour tortilla, 4 oz lettuce, 5 oz steak, 1 oz peppers and onions, 1 oz pico de gallo, 1 oz cheese
-Valle Escondido	Taco Salad (chicken)	1135	73	65	61	E	3 oz flour tortilla, 4 oz lettuce, 4 oz shredded chicken, 4 oz refried beans, 1 oz cheese, 1 oz pico de gallo, 1 oz sour cream
-Valle Escondido	Taco Salad (ground beef)	1145	75	75	43	E	3 oz flour tortilla, 4 oz lettuce, 4 oz seasoned ground beef, 4 oz refried beans, 1 oz cheese, 1 oz pico de gallo, 1 oz sour cream
-Valle Escondido	El Valle Taco Salad	995	62	55	59	E	3 oz flour tortilla, 4 oz lettuce, 4 oz grilled shrimp, 4 oz grilled chicken, 2 oz peppers and onions, 1 oz sour cream, 3 oz cheese sauce
-Valle Escondido	Super Taco Salad	1195	63	70	74	E	3 oz flour tortilla, 4 oz lettuce, 3 oz steak, 3 oz grilled chicken, 3 oz grilled shrimp, 3 oz peppers and onions, 1 oz sour cream
-Valle Escondido	Shrimp Salad	845	58	46	47	E	3 oz flour tortilla, 4 oz lettuce, 6 oz grilled shrimp, 3 oz peppers and onions, 1 oz cheese
+Valle Escondido	Grilled Chicken Salad	935	54	50	62	E	3 oz flour tortilla, 1 oz cooking oil, 4 oz lettuce, 5 oz grilled chicken, 1 oz peppers and onions, 1 oz pico de gallo, 1 oz cheese
+Valle Escondido	Grilled Steak Salad	1010	54	61	58	E	3 oz flour tortilla, 1 oz cooking oil, 4 oz lettuce, 5 oz steak, 1 oz peppers and onions, 1 oz pico de gallo, 1 oz cheese
+Valle Escondido	Taco Salad (chicken)	1135	73	65	61	E	3 oz flour tortilla, 1 oz cooking oil, 4 oz lettuce, 4 oz shredded chicken, 4 oz refried beans, 1 oz cheese, 1 oz pico de gallo
+Valle Escondido	Taco Salad (ground beef)	1145	75	75	43	E	3 oz flour tortilla, 1 oz cooking oil, 4 oz lettuce, 4 oz seasoned ground beef, 4 oz refried beans, 1 oz cheese, 1 oz pico de gallo
+Valle Escondido	El Valle Taco Salad	995	62	55	59	E	3 oz flour tortilla, 1 oz cooking oil, 4 oz lettuce, 4 oz grilled shrimp, 4 oz grilled chicken, 2 oz peppers and onions, 1 oz sour cream
+Valle Escondido	Super Taco Salad	1195	63	70	74	E	3 oz flour tortilla, 1 oz cooking oil, 4 oz lettuce, 3 oz steak, 3 oz grilled chicken, 3 oz grilled shrimp, 3 oz peppers and onions
+Valle Escondido	Shrimp Salad	845	58	46	47	E	3 oz flour tortilla, 1 oz cooking oil, 4 oz lettuce, 6 oz grilled shrimp, 3 oz peppers and onions, 1 oz cheese
 Valle Escondido	House Salad	125	7	8	7	E	4 oz lettuce, 2 oz pico de gallo
 Valle Escondido	Guacamole Salad	110	9	9	2	E	2 oz lettuce, 2 oz guacamole
 Valle Escondido	Warm Cancun Salad	625	53	29	40	E	5 oz lettuce, 4 oz grilled shrimp, 3 oz imitation crab, 2 oz mushrooms, 2 oz spinach, 1 oz corn, 1 oz pico de gallo
-Valle Escondido	Fajita Taco Salad	1145	78	62	67	E	3 oz flour tortilla, 4 oz lettuce, 3 oz steak, 3 oz grilled chicken, 3 oz peppers and onions, 3 oz black beans, 1 oz pico de gallo
-Valle Escondido	Warm Fajita Salad	875	40	58	48	E	5 oz lettuce, 4 oz grilled chicken, 4 oz peppers and onions, 2 oz caesar dressing, 2 oz avocado, 1 oz pico de gallo
-Valle Escondido	Lunch Taco Salad (chicken)	980	68	57	48	E	3 oz flour tortilla, 4 oz lettuce, 3 oz shredded chicken, 3 oz refried beans
-Valle Escondido	Lunch Taco Salad (ground beef)	990	69	64	34	E	3 oz flour tortilla, 4 oz lettuce, 3 oz seasoned ground beef, 3 oz refried beans
+Valle Escondido	Fajita Taco Salad	1145	78	62	67	E	3 oz flour tortilla, 1 oz cooking oil, 4 oz lettuce, 3 oz steak, 3 oz grilled chicken, 3 oz peppers and onions, 3 oz black beans
+Valle Escondido	Warm Chicken Fajita Salad	875	40	58	48	E	5 oz lettuce, 4 oz grilled chicken, 4 oz peppers and onions, 2 oz caesar dressing, 1 oz cheese, 2 oz avocado, 1 oz pico de gallo
+Valle Escondido	Warm Steak Fajita Salad	935	40	67	45	E	5 oz lettuce, 4 oz steak, 4 oz peppers and onions, 2 oz caesar dressing, 1 oz cheese, 2 oz avocado, 1 oz pico de gallo
+Valle Escondido	Warm Shrimp Fajita Salad	775	41	53	34	E	5 oz lettuce, 4 oz grilled shrimp, 4 oz peppers and onions, 2 oz caesar dressing, 1 oz cheese, 2 oz avocado, 1 oz pico de gallo
+Valle Escondido	Warm Fish Fajita Salad	855	40	60	43	E	5 oz lettuce, 4 oz tilapia, 4 oz peppers and onions, 2 oz caesar dressing, 1 oz cheese, 2 oz avocado, 1 oz pico de gallo
+Valle Escondido	Lunch Taco Salad (chicken)	980	68	57	48	E	3 oz flour tortilla, 1 oz cooking oil, 4 oz lettuce, 3 oz shredded chicken, 3 oz refried beans, 1 oz cheese
+Valle Escondido	Lunch Taco Salad (ground beef)	990	69	64	34	E	3 oz flour tortilla, 1 oz cooking oil, 4 oz lettuce, 3 oz seasoned ground beef, 3 oz refried beans, 1 oz cheese
 Valle Escondido	Lunch Burrito Mojado	835	94	31	44	E	3 oz flour tortilla, 4 oz steak, 1 oz peppers and onions, 2 oz black beans, 3 oz rice, 3 oz red sauce
 Valle Escondido	Lunch Carnitas El Valle	1010	102	45	51	E	5 oz roast pork, 1 oz peppers and onions, 4 oz rice, 4 oz refried beans, 1 oz lettuce, 2 oz guacamole, 3 oz corn tortilla
-Valle Escondido	Valle Special (chicken)	855	79	35	53	E	2 oz flour tortilla, 4 oz grilled chicken, 4 oz rice
-Valle Escondido	Valle Special (steak)	915	79	43	50	E	2 oz flour tortilla, 4 oz steak, 4 oz rice
-Valle Escondido	Lunch Chimichanga (beef)	955	67	59	40	E	2 oz flour tortilla, 3 oz shredded beef, 2 oz cheese sauce, 1 oz lettuce, 2 oz guacamole, 4 oz refried beans
-Valle Escondido	Lunch Chimichanga (chicken)	900	66	50	44	E	2 oz flour tortilla, 3 oz shredded chicken, 2 oz cheese sauce, 1 oz lettuce, 2 oz guacamole, 4 oz refried beans
+Valle Escondido	Valle Special (chicken)	855	79	35	53	E	2 oz flour tortilla, 4 oz grilled chicken, 1 oz cheese, 4 oz rice
+Valle Escondido	Valle Special (steak)	915	79	43	50	E	2 oz flour tortilla, 4 oz steak, 1 oz cheese, 4 oz rice
+Valle Escondido	Lunch Chimichanga (beef)	955	67	59	40	E	2 oz flour tortilla, 1 oz cooking oil, 3 oz shredded beef, 2 oz cheese sauce, 1 oz lettuce, 2 oz guacamole, 4 oz refried beans
+Valle Escondido	Lunch Chimichanga (chicken)	900	66	50	44	E	2 oz flour tortilla, 1 oz cooking oil, 3 oz shredded chicken, 2 oz cheese sauce, 1 oz lettuce, 2 oz guacamole, 4 oz refried beans
 Valle Escondido	Lunch Texas Fajitas	1095	112	46	60	E	2 oz steak, 2 oz grilled chicken, 2 oz grilled shrimp, 5 oz peppers and onions, 4 oz rice, 4 oz refried beans, 1 oz lettuce
 Valle Escondido	Lunch Fajitas (chicken)	1100	111	47	59	E	5 oz grilled chicken, 5 oz peppers and onions, 4 oz rice, 4 oz refried beans, 1 oz lettuce, 2 oz guacamole, 3 oz corn tortilla
 Valle Escondido	Lunch Fajitas (steak)	1165	111	57	56	E	5 oz steak, 5 oz peppers and onions, 4 oz rice, 4 oz refried beans, 1 oz lettuce, 2 oz guacamole, 3 oz corn tortilla
 Valle Escondido	Lunch Shrimp Fajitas	945	111	38	42	E	5 oz grilled shrimp, 5 oz peppers and onions, 4 oz rice, 4 oz refried beans, 1 oz lettuce, 2 oz guacamole, 3 oz corn tortilla
 Valle Escondido	Lunch Pork Burrito	875	86	39	42	E	3 oz flour tortilla, 4 oz roast pork, 2 oz cheese sauce, 2 oz green sauce, 4 oz rice
 Valle Escondido	Lunch Clint's Burrito	1010	85	47	59	E	4 oz flour tortilla, 3 oz refried beans, 2 oz steak, 2 oz grilled chicken, 1 oz guacamole, 2 oz green sauce, 2 oz cheese sauce
-Valle Escondido	Lunch Warm Fajita Salad	670	32	45	36	E	4 oz lettuce, 3 oz grilled chicken, 3 oz peppers and onions, 1 oz avocado
+Valle Escondido	Lunch Warm Fajita Salad	670	32	45	36	E	4 oz lettuce, 3 oz grilled chicken, 3 oz peppers and onions, 1 oz caesar dressing, 1 oz avocado
 Valle Escondido	Lunch Enchiladas Rancheras	750	72	34	39	E	2 oz corn tortilla, 2 oz seasoned ground beef, 2 oz shredded chicken, 2 oz red sauce, 4 oz rice
 Valle Escondido	Lunch Burrito Picoso	785	81	33	40	E	3 oz flour tortilla, 2 oz shredded chicken, 2 oz seasoned ground beef, 2 oz refried beans, 2 oz rice, 2 oz red sauce
 Valle Escondido	Lunch Arroz con Pollo	1095	107	47	61	E	5 oz grilled chicken, 2 oz mushrooms, 3 oz cheese sauce, 4 oz rice, 4 oz refried beans, 1 oz lettuce, 2 oz guacamole
-Valle Escondido	Lunch Burrito Verde	885	87	35	53	E	3 oz flour tortilla, 4 oz grilled chicken, 2 oz rice, 2 oz black beans, 2 oz green sauce
+Valle Escondido	Lunch Burrito Verde	885	87	35	53	E	3 oz flour tortilla, 4 oz grilled chicken, 2 oz rice, 2 oz black beans, 1 oz cheese, 2 oz green sauce
 Valle Escondido	Lunch Mexican Stew	950	100	40	50	E	4 oz steak, 3 oz peppers and onions, 4 oz rice, 4 oz refried beans, 3 oz corn tortilla
-Valle Escondido	Lunch Burrito Ranchero	925	72	42	62	E	3 oz flour tortilla, 2 oz steak, 2 oz grilled chicken, 2 oz refried beans, 1 oz grilled shrimp, 3 oz cheese sauce
+Valle Escondido	Lunch Burrito Ranchero	925	72	42	62	E	3 oz flour tortilla, 2 oz steak, 2 oz grilled chicken, 2 oz refried beans, 1 oz chorizo, 1 oz grilled shrimp, 3 oz cheese sauce
 Valle Escondido	Lunch Pollo Parrilla	705	63	26	51	E	6 oz rice, 4 oz grilled chicken, 2 oz grilled shrimp, 3 oz cheese sauce
 Valle Escondido	Lunch Pollo Norteno	990	108	38	55	E	5 oz grilled chicken, 1 oz mushrooms, 1 oz pineapple, 2 oz vegetables, 5 oz rice, 3 oz cheese sauce, 1 oz lettuce
 Valle Escondido	Lunch Burrito Supreme (beef)	780	80	36	31	E	2 oz flour tortilla, 4 oz seasoned ground beef, 1 oz red sauce, 4 oz rice
@@ -74,11 +77,11 @@ Valle Escondido	Taquitos Mexicanos (chicken)	1085	128	47	39	E	7 oz taquito, 1 oz
 Valle Escondido	Taquitos Mexicanos (beef)	1120	128	51	39	E	7 oz taquito, 1 oz lettuce, 2 oz guacamole, 4 oz rice, 4 oz refried beans
 Valle Escondido	Special Dinner	1725	148	95	69	E	3 oz corn tortilla, 6 oz refried beans, 4 oz seasoned ground beef, 2 oz cheese, 5 oz stuffed pepper, 2 oz red sauce, 4 oz tamale
 Valle Escondido	Paella Mexicana	1195	108	52	71	E	3 oz grilled chicken, 3 oz steak, 3 oz grilled shrimp, 4 oz peppers and onions, 7 oz rice, 3 oz cheese sauce, 2 oz flour tortilla
-Valle Escondido	Dos Amigos	1475	140	70	68	E	5 oz flour tortilla, 4 oz seasoned ground beef, 3 oz shredded chicken, 3 oz cheese sauce, 1 oz red sauce, 4 oz rice, 4 oz refried beans
+Valle Escondido	Dos Amigos	1475	140	70	68	E	5 oz flour tortilla, 4 oz seasoned ground beef, 3 oz shredded chicken, 1 oz cooking oil, 3 oz cheese sauce, 1 oz red sauce, 4 oz rice
 Valle Escondido	Molcajete	1785	113	97	115	E	3 oz roast pork, 3 oz grilled chicken, 3 oz steak, 2 oz chorizo, 3 oz peppers and onions, 2 oz cheese, 3 oz red sauce
 Valle Escondido	El Compadre (chicken)	995	72	46	71	E	6 oz grilled chicken, 1 oz mushrooms, 2 oz vegetables, 1 oz pineapple, 2 oz cheese, 6 oz rice
 Valle Escondido	El Compadre (steak)	1085	72	59	66	E	6 oz steak, 1 oz mushrooms, 2 oz vegetables, 1 oz pineapple, 2 oz cheese, 6 oz rice
-Valle Escondido	Alambre Mexicano	1160	83	71	48	E	2 oz chorizo, 2 oz hot dog, 2 oz pineapple, 1 oz corn, 3 oz peppers and onions, 6 oz rice, 2 oz cheese
+Valle Escondido	Alambre Mexicano	1160	83	71	48	E	2 oz chorizo, 1 oz bacon, 2 oz hot dog, 2 oz pineapple, 1 oz corn, 3 oz peppers and onions, 6 oz rice
 Valle Escondido	Mexican Stew	1110	102	50	64	E	6 oz steak, 4 oz peppers and onions, 4 oz rice, 4 oz refried beans, 3 oz corn tortilla
 Valle Escondido	La Peluza (chicken)	940	87	37	62	E	6 oz grilled chicken, 9 oz rice, 4 oz cheese sauce
 Valle Escondido	La Peluza (steak)	1030	87	50	58	E	6 oz steak, 9 oz rice, 4 oz cheese sauce
@@ -106,7 +109,7 @@ Valle Escondido	Three Amigos	1590	108	76	118	E	6 oz ribeye steak, 5 oz grilled c
 Valle Escondido	Steak Ranchero	1210	104	60	69	E	7 oz ribeye steak, 4 oz red sauce, 4 oz rice, 4 oz refried beans, 1 oz lettuce, 2 oz guacamole, 3 oz corn tortilla
 Valle Escondido	Chile Colorado	1165	105	53	67	E	6 oz steak, 4 oz red sauce, 4 oz rice, 4 oz refried beans, 1 oz lettuce, 2 oz guacamole, 3 oz corn tortilla
 Valle Escondido	Steak Picadillo	1255	107	64	65	E	6 oz ribeye steak, 2 oz peppers and onions, 1 oz mushrooms, 3 oz pico de gallo, 4 oz rice, 4 oz refried beans, 1 oz lettuce
-Valle Escondido	Steak Tampiqueno (with rice)	1505	100	84	90	E	7 oz ribeye steak, 4 oz eggs, 4 oz rice, 4 oz refried beans, 1 oz lettuce, 2 oz guacamole, 3 oz corn tortilla
+Valle Escondido	Steak Tampiqueno (with rice)	1505	100	84	90	E	7 oz ribeye steak, 4 oz eggs, 1 oz bacon, 4 oz rice, 4 oz refried beans, 1 oz lettuce, 2 oz guacamole
 Valle Escondido	Vegetarian Nachos	990	109	57	18	E	4 oz tortilla chips, 4 oz cheese sauce, 1 oz mushrooms, 3 oz peppers and onions, 2 oz vegetables, 2 oz guacamole
 Valle Escondido	Black Beans & Spinach Burrito	975	131	38	28	E	4 oz flour tortilla, 2 oz spinach, 1 oz mushrooms, 2 oz peppers and onions, 2 oz vegetables, 3 oz black beans, 3 oz cheese sauce
 Valle Escondido	Veggie Fajitas	1040	135	46	26	E	3 oz mushrooms, 4 oz vegetables, 5 oz peppers and onions, 1 oz pineapple, 4 oz rice, 4 oz refried beans, 1 oz lettuce
@@ -117,42 +120,42 @@ Valle Escondido	Two Cheese-Stuffed Poblanos	1315	126	73	41	E	10 oz stuffed peppe
 Valle Escondido	Huevos con Chorizo	985	95	50	41	E	4 oz eggs, 2 oz chorizo, 4 oz rice, 4 oz refried beans, 3 oz corn tortilla
 Valle Escondido	Huevos Mexicanos	840	99	36	31	E	4 oz eggs, 2 oz peppers and onions, 1 oz pico de gallo, 4 oz rice, 4 oz refried beans, 3 oz corn tortilla
 Valle Escondido	Huevos Rancheros	805	97	34	30	E	4 oz eggs, 3 oz red sauce, 4 oz rice, 4 oz refried beans, 3 oz corn tortilla
-Valle Escondido	Philly Chicken with French Fries	1090	100	49	60	E	2 oz bun, 5 oz grilled chicken, 2 oz peppers and onions, 5 oz french fries, 3 oz lettuce
-Valle Escondido	Philly Steak with French Fries	1160	100	58	56	E	2 oz bun, 5 oz steak, 2 oz peppers and onions, 5 oz french fries, 3 oz lettuce
+Valle Escondido	Philly Chicken with French Fries	1090	100	49	60	E	2 oz bun, 5 oz grilled chicken, 2 oz peppers and onions, 1 oz cheese, 5 oz french fries, 3 oz lettuce
+Valle Escondido	Philly Steak with French Fries	1160	100	58	56	E	2 oz bun, 5 oz steak, 2 oz peppers and onions, 1 oz cheese, 5 oz french fries, 3 oz lettuce
 Valle Escondido	Grilled Marinated Chicken Breast with French Fries	855	59	38	65	E	7 oz grilled chicken, 5 oz french fries, 3 oz lettuce
 Valle Escondido	Ribeye Steak with French Fries	1100	59	68	63	E	8 oz ribeye steak, 5 oz french fries, 3 oz lettuce
 Valle Escondido	Cheeseburger with French Fries	1055	91	54	49	E	2 oz bun, 5 oz burger patty, 5 oz french fries, 3 oz lettuce
 Valle Escondido	Grilled Chicken Breast Sandwich with French Fries	885	90	32	56	E	2 oz bun, 5 oz grilled chicken, 3 oz lettuce, 5 oz french fries
 Valle Escondido	Chicken Strips with French Fries	1055	97	54	44	E	7 oz chicken strips, 5 oz french fries, 3 oz lettuce
-Valle Escondido	Chimichanga Vegetariana	1400	149	76	32	E	4 oz vegetables, 1 oz mushrooms, 3 oz peppers and onions, 4 oz flour tortilla, 3 oz cheese sauce, 4 oz refried beans, 4 oz rice
-Valle Escondido	Chimichanga Cancun	1425	146	72	50	E	3 oz grilled shrimp, 3 oz imitation crab, 1 oz mushrooms, 4 oz flour tortilla, 3 oz cheese sauce, 4 oz refried beans, 4 oz rice
-Valle Escondido	Shrimp Chimichanga	1390	134	71	53	E	5 oz grilled shrimp, 3 oz peppers and onions, 4 oz flour tortilla, 3 oz cheese sauce, 4 oz refried beans, 4 oz rice, 2 oz guacamole
-Valle Escondido	Classic Chimichanga (beef)	1275	88	78	56	E	5 oz shredded beef, 4 oz flour tortilla, 3 oz cheese sauce, 4 oz refried beans, 2 oz guacamole
-Valle Escondido	Classic Chimichanga (chicken)	1195	88	65	61	E	5 oz shredded chicken, 4 oz flour tortilla, 3 oz cheese sauce, 4 oz refried beans, 2 oz guacamole
-Valle Escondido	Fajita Chimichanga (chicken)	1515	132	77	71	E	5 oz grilled chicken, 3 oz peppers and onions, 4 oz flour tortilla, 3 oz cheese sauce, 4 oz refried beans, 4 oz rice, 2 oz guacamole
-Valle Escondido	Fajita Chimichanga (steak)	1595	132	89	67	E	5 oz steak, 3 oz peppers and onions, 4 oz flour tortilla, 3 oz cheese sauce, 4 oz refried beans, 4 oz rice, 2 oz guacamole
+Valle Escondido	Chimichanga Vegetariana	1400	149	76	32	E	4 oz vegetables, 1 oz mushrooms, 3 oz peppers and onions, 4 oz flour tortilla, 1 oz cooking oil, 3 oz cheese sauce, 4 oz refried beans
+Valle Escondido	Chimichanga Cancun	1425	146	72	50	E	3 oz grilled shrimp, 3 oz imitation crab, 1 oz mushrooms, 4 oz flour tortilla, 1 oz cooking oil, 3 oz cheese sauce, 4 oz refried beans
+Valle Escondido	Shrimp Chimichanga	1390	134	71	53	E	5 oz grilled shrimp, 3 oz peppers and onions, 4 oz flour tortilla, 1 oz cooking oil, 3 oz cheese sauce, 4 oz refried beans, 4 oz rice
+Valle Escondido	Classic Chimichanga (beef)	1275	88	78	56	E	5 oz shredded beef, 4 oz flour tortilla, 1 oz cooking oil, 3 oz cheese sauce, 4 oz refried beans, 2 oz guacamole
+Valle Escondido	Classic Chimichanga (chicken)	1195	88	65	61	E	5 oz shredded chicken, 4 oz flour tortilla, 1 oz cooking oil, 3 oz cheese sauce, 4 oz refried beans, 2 oz guacamole
+Valle Escondido	Fajita Chimichanga (chicken)	1515	132	77	71	E	5 oz grilled chicken, 3 oz peppers and onions, 4 oz flour tortilla, 1 oz cooking oil, 3 oz cheese sauce, 4 oz refried beans, 4 oz rice
+Valle Escondido	Fajita Chimichanga (steak)	1595	132	89	67	E	5 oz steak, 3 oz peppers and onions, 4 oz flour tortilla, 1 oz cooking oil, 3 oz cheese sauce, 4 oz refried beans, 4 oz rice
 Valle Escondido	Tilapia a la Diabla	1110	108	46	70	E	7 oz tilapia, 3 oz red sauce, 1 oz mushrooms, 4 oz rice, 4 oz refried beans, 1 oz lettuce, 2 oz guacamole
 Valle Escondido	Coctel de Camaron	720	96	15	49	E	9 oz grilled shrimp, 11 oz cocktail sauce, 2 oz avocado, 3 oz pico de gallo
 Valle Escondido	Mar y Tierra	1055	72	53	71	E	3 oz grilled chicken, 3 oz steak, 3 oz grilled shrimp, 1 oz chorizo, 4 oz peppers and onions, 6 oz rice, 1 oz lettuce
 Valle Escondido	Camarones BBQ	985	100	38	60	E	6 oz grilled shrimp, 1 oz bacon, 2 oz barbecue sauce, 4 oz rice, 4 oz black beans, 1 oz lettuce, 2 oz guacamole
 Valle Escondido	Camarones del Mar	1050	110	44	54	E	3 oz scallops, 4 oz grilled shrimp, 1 oz peppers and onions, 2 oz spinach, 3 oz cheese sauce, 2 oz flour tortilla, 4 oz rice
 Valle Escondido	Camarones a la Diabla	755	71	29	48	E	7 oz grilled shrimp, 4 oz red sauce, 2 oz peppers and onions, 4 oz rice, 4 oz refried beans, 2 oz lettuce
-Valle Escondido	Filete Special	1045	95	41	72	E	5 oz tilapia, 2 oz scallops, 3 oz grilled shrimp, 2 oz peppers and onions, 1 oz mushrooms, 2 oz vegetables, 5 oz rice
-Valle Escondido	Cancun Special	1090	68	62	65	E	6 oz tilapia, 3 oz fried shrimp, 4 oz rice, 4 oz refried beans
+Valle Escondido	Filete Special	1045	95	41	72	E	5 oz tilapia, 2 oz scallops, 3 oz grilled shrimp, 2 oz peppers and onions, 1 oz mushrooms, 2 oz vegetables, 1 oz cooking oil
+Valle Escondido	Cancun Special	1090	68	62	65	E	6 oz tilapia, 3 oz fried shrimp, 1 oz cooking oil, 1 oz caesar dressing, 4 oz rice, 4 oz refried beans
 Valle Escondido	Shrimp Deluxe	795	93	34	29	E	8 oz rice, 6 oz fried shrimp, 2 oz lettuce, 2 oz pico de gallo
-Valle Escondido	Camarones Veracruz	960	107	33	57	E	7 oz grilled shrimp, 2 oz mushrooms, 2 oz pico de gallo, 2 oz corn, 4 oz rice, 4 oz refried beans, 2 oz lettuce
-Valle Escondido	Camarones al Mojo de Ajo	1040	106	44	54	E	7 oz grilled shrimp, 1 oz peppers and onions, 1 oz mushrooms, 4 oz rice, 4 oz refried beans, 1 oz lettuce, 2 oz guacamole
+Valle Escondido	Camarones Veracruz	960	107	33	57	E	7 oz grilled shrimp, 2 oz mushrooms, 2 oz pico de gallo, 2 oz corn, 1 oz cooking oil, 4 oz rice, 4 oz refried beans
+Valle Escondido	Camarones al Mojo de Ajo	1040	106	44	54	E	7 oz grilled shrimp, 1 oz peppers and onions, 1 oz mushrooms, 1 oz cooking oil, 4 oz rice, 4 oz refried beans, 1 oz lettuce
 Valle Escondido	Paella Cancun	1105	114	43	66	E	3 oz tilapia, 2 oz imitation crab, 2 oz scallops, 3 oz grilled shrimp, 1 oz peppers and onions, 1 oz mushrooms, 3 oz cheese sauce
-Valle Escondido	Shrimp & Rice	930	106	33	51	E	7 oz grilled shrimp, 2 oz peppers and onions, 1 oz mushrooms, 3 oz vegetables, 6 oz rice, 2 oz french bread
-Valle Escondido	Steak Fajitas	1345	115	66	74	E	7 oz steak, 7 oz peppers and onions, 4 oz rice, 4 oz refried beans, 1 oz lettuce, 2 oz guacamole, 3 oz corn tortilla
-Valle Escondido	Chicken Fajitas	1240	115	51	79	E	7 oz grilled chicken, 7 oz peppers and onions, 4 oz rice, 4 oz refried beans, 1 oz lettuce, 2 oz guacamole, 3 oz corn tortilla
-Valle Escondido	Shrimp Fajitas	1085	117	45	55	E	7 oz grilled shrimp, 7 oz peppers and onions, 4 oz rice, 4 oz refried beans, 1 oz lettuce, 2 oz guacamole, 3 oz corn tortilla
+Valle Escondido	Shrimp & Rice	930	106	33	51	E	7 oz grilled shrimp, 2 oz peppers and onions, 1 oz mushrooms, 3 oz vegetables, 1 oz cooking oil, 6 oz rice, 2 oz french bread
+Valle Escondido	Steak Fajitas	1345	115	66	74	E	7 oz steak, 7 oz peppers and onions, 1 oz cooking oil, 4 oz rice, 4 oz refried beans, 1 oz lettuce, 2 oz guacamole
+Valle Escondido	Chicken Fajitas	1240	115	51	79	E	7 oz grilled chicken, 7 oz peppers and onions, 1 oz cooking oil, 4 oz rice, 4 oz refried beans, 1 oz lettuce, 2 oz guacamole
+Valle Escondido	Shrimp Fajitas	1085	117	45	55	E	7 oz grilled shrimp, 7 oz peppers and onions, 1 oz cooking oil, 4 oz rice, 4 oz refried beans, 1 oz lettuce, 2 oz guacamole
 Valle Escondido	Fajitas del Valle	1380	117	67	77	E	2 oz steak, 2 oz grilled chicken, 2 oz grilled shrimp, 2 oz roast pork, 1 oz chorizo, 7 oz peppers and onions, 4 oz rice
 Valle Escondido	Chipotle & Pineapple Fajitas	1420	132	62	84	E	7 oz grilled chicken, 5 oz peppers and onions, 2 oz vegetables, 2 oz pineapple, 3 oz cheese sauce, 4 oz rice, 4 oz refried beans
-Valle Escondido	Fajitas Picosas	1255	119	55	72	E	2 oz steak, 2 oz grilled chicken, 2 oz grilled shrimp, 7 oz peppers and onions, 2 oz red sauce, 4 oz rice, 4 oz refried beans
-Valle Escondido	Jose Cuervo Fajitas	1315	120	58	80	E	2 oz steak, 2 oz grilled chicken, 2 oz grilled shrimp, 2 oz tilapia, 5 oz peppers and onions, 2 oz vegetables, 4 oz rice
-Valle Escondido	Texas Fajitas	1235	116	54	72	E	2 oz steak, 2 oz grilled chicken, 2 oz grilled shrimp, 7 oz peppers and onions, 4 oz rice, 4 oz refried beans, 1 oz lettuce
-Valle Escondido	Fajitas del Mar	1150	127	47	56	E	3 oz scallops, 4 oz grilled shrimp, 2 oz imitation crab, 5 oz peppers and onions, 2 oz mushrooms, 4 oz rice, 4 oz refried beans
+Valle Escondido	Fajitas Picosas	1255	119	55	72	E	2 oz steak, 2 oz grilled chicken, 2 oz grilled shrimp, 7 oz peppers and onions, 2 oz red sauce, 1 oz cooking oil, 4 oz rice
+Valle Escondido	Jose Cuervo Fajitas	1315	120	58	80	E	2 oz steak, 2 oz grilled chicken, 2 oz grilled shrimp, 2 oz tilapia, 5 oz peppers and onions, 2 oz vegetables, 1 oz cooking oil
+Valle Escondido	Texas Fajitas	1235	116	54	72	E	2 oz steak, 2 oz grilled chicken, 2 oz grilled shrimp, 7 oz peppers and onions, 1 oz cooking oil, 4 oz rice, 4 oz refried beans
+Valle Escondido	Fajitas del Mar	1150	127	47	56	E	3 oz scallops, 4 oz grilled shrimp, 2 oz imitation crab, 5 oz peppers and onions, 2 oz mushrooms, 1 oz cooking oil, 4 oz rice
 Valle Escondido	Hawaiian Fajitas	1410	122	66	83	E	2 oz steak, 2 oz grilled chicken, 2 oz grilled shrimp, 5 oz peppers and onions, 2 oz mushrooms, 2 oz pineapple, 2 oz cheese
 Valle Escondido	Nachos Supreme	1185	108	65	46	E	4 oz tortilla chips, 2 oz seasoned ground beef, 2 oz shredded chicken, 3 oz refried beans, 4 oz cheese sauce, 2 oz guacamole
 Valle Escondido	Steak Nachos	1100	88	60	53	E	4 oz tortilla chips, 5 oz steak, 5 oz cheese sauce
@@ -180,31 +183,31 @@ Valle Escondido	Burrito Regio (chicken)	1025	93	42	64	E	4 oz flour tortilla, 5 o
 Valle Escondido	Burrito Regio (pork)	1125	93	57	57	E	4 oz flour tortilla, 5 oz roast pork, 2 oz cheese sauce, 1 oz chorizo, 4 oz rice
 Valle Escondido	Burrito Regio (steak)	1100	93	53	60	E	4 oz flour tortilla, 5 oz steak, 2 oz cheese sauce, 1 oz chorizo, 4 oz rice
 Valle Escondido	Burrito Cancun	965	109	39	46	E	4 oz flour tortilla, 3 oz grilled shrimp, 3 oz imitation crab, 1 oz mushrooms, 1 oz corn, 3 oz black beans, 1 oz sour cream
-Valle Escondido	Tacos de Camaron (3)	555	43	28	36	E	3 oz corn tortilla, 5 oz grilled shrimp, 2 oz avocado, 1 oz pico de gallo
-Valle Escondido	Veggie Tacos (2)	625	61	34	24	E	2 oz lettuce, 4 oz vegetables, 2 oz peppers and onions, 1 oz mushrooms, 2 oz avocado, 4 oz black beans
+Valle Escondido	Tacos de Camaron (3)	555	43	28	36	E	3 oz corn tortilla, 5 oz grilled shrimp, 2 oz avocado, 1 oz cheese, 1 oz pico de gallo
+Valle Escondido	Veggie Tacos (2)	625	61	34	24	E	2 oz lettuce, 4 oz vegetables, 2 oz peppers and onions, 1 oz mushrooms, 2 oz avocado, 1 oz cheese, 4 oz black beans
 Valle Escondido	Tacos de Carne Asada (3)	545	39	25	40	E	3 oz corn tortilla, 5 oz steak, 2 oz pico de gallo, 2 oz green sauce
 Valle Escondido	Tacos de Carnitas (3)	520	39	23	37	E	3 oz corn tortilla, 5 oz roast pork, 2 oz pico de gallo, 2 oz green sauce
 Valle Escondido	Tacos al Pastor (3)	560	41	26	41	E	3 oz corn tortilla, 5 oz steak, 1 oz red sauce, 2 oz pico de gallo, 2 oz green sauce
-Valle Escondido	Tacos Campechanos (3)	695	47	37	45	E	3 oz corn tortilla, 3 oz steak, 2 oz chorizo, 1 oz pineapple, 2 oz pico de gallo, 2 oz green sauce
+Valle Escondido	Tacos Campechanos (3)	695	47	37	45	E	3 oz corn tortilla, 3 oz steak, 2 oz chorizo, 1 oz pineapple, 1 oz cheese, 2 oz pico de gallo, 2 oz green sauce
 Valle Escondido	Tacos el Valle (2, chicken)	515	42	19	41	E	2 oz flour tortilla, 4 oz grilled chicken, 1 oz pico de gallo, 1 oz sour cream, 2 oz green sauce
 Valle Escondido	Tacos el Valle (2, steak)	575	42	27	38	E	2 oz flour tortilla, 4 oz steak, 1 oz pico de gallo, 1 oz sour cream, 2 oz green sauce
-Valle Escondido	Fish Tacos (3)	845	65	43	50	E	3 oz corn tortilla, 5 oz tilapia, 2 oz cabbage, 4 oz black beans
+Valle Escondido	Fish Tacos (3)	845	65	43	50	E	3 oz corn tortilla, 5 oz tilapia, 2 oz cabbage, 1 oz caesar dressing, 4 oz black beans
 Valle Escondido	Enchiladas Cancun (3)	960	122	33	45	E	3 oz corn tortilla, 3 oz grilled shrimp, 3 oz imitation crab, 1 oz mushrooms, 1 oz corn, 1 oz spinach, 3 oz cheese sauce
-Valle Escondido	Enchiladas Verdes (3)	1030	104	39	65	E	3 oz corn tortilla, 5 oz shredded chicken, 4 oz green sauce, 1 oz sour cream, 4 oz rice, 4 oz refried beans
+Valle Escondido	Enchiladas Verdes (3)	1030	104	39	65	E	3 oz corn tortilla, 5 oz shredded chicken, 1 oz cheese, 4 oz green sauce, 1 oz sour cream, 4 oz rice, 4 oz refried beans
 Valle Escondido	Shrimp Enchiladas (3)	920	104	37	44	E	3 oz corn tortilla, 5 oz grilled shrimp, 1 oz peppers and onions, 3 oz cheese sauce, 4 oz rice, 4 oz refried beans
-Valle Escondido	Enchiladas de Mole (3)	1115	114	43	69	E	3 oz corn tortilla, 5 oz shredded chicken, 4 oz mole sauce, 4 oz rice, 4 oz refried beans
+Valle Escondido	Enchiladas de Mole (3)	1115	114	43	69	E	3 oz corn tortilla, 5 oz shredded chicken, 1 oz cheese, 4 oz mole sauce, 4 oz rice, 4 oz refried beans
 Valle Escondido	Enchiladas Mexicanas (2)	1030	81	59	45	E	2 oz corn tortilla, 2 oz cheese, 3 oz roast pork, 2 oz peppers and onions, 2 oz cheese sauce, 2 oz red sauce, 4 oz rice
 Valle Escondido	Enchiladas Banderas (3)	1010	104	50	39	E	3 oz corn tortilla, 3 oz cheese, 2 oz red sauce, 2 oz cheese sauce, 2 oz green sauce, 4 oz rice, 4 oz refried beans
 Valle Escondido	Enchiladas Rancheras (3)	945	87	47	45	E	3 oz corn tortilla, 2 oz seasoned ground beef, 2 oz shredded chicken, 2 oz cheese, 3 oz red sauce, 1 oz sour cream, 2 oz guacamole
-Valle Escondido	Golden Enchiladas (3, beef)	920	52	61	43	E	3 oz corn tortilla, 5 oz shredded beef, 3 oz cheese sauce, 2 oz red sauce, 1 oz sour cream, 1 oz avocado
-Valle Escondido	Golden Enchiladas (3, chicken)	835	51	48	49	E	3 oz corn tortilla, 5 oz shredded chicken, 3 oz cheese sauce, 2 oz red sauce, 1 oz sour cream, 1 oz avocado
+Valle Escondido	Golden Enchiladas (3, beef)	920	52	61	43	E	3 oz corn tortilla, 1 oz cooking oil, 5 oz shredded beef, 3 oz cheese sauce, 2 oz red sauce, 1 oz sour cream, 1 oz avocado
+Valle Escondido	Golden Enchiladas (3, chicken)	835	51	48	49	E	3 oz corn tortilla, 1 oz cooking oil, 5 oz shredded chicken, 3 oz cheese sauce, 2 oz red sauce, 1 oz sour cream, 1 oz avocado
 Valle Escondido	Enchiladas Super Rancheras (5)	1025	81	51	62	E	5 oz corn tortilla, 2 oz seasoned ground beef, 2 oz shredded chicken, 2 oz shredded beef, 2 oz refried beans, 3 oz cheese, 5 oz red sauce
 Valle Escondido	Enchiladas Taxquenas (3)	1105	112	45	64	E	3 oz corn tortilla, 4 oz grilled chicken, 3 oz cheese sauce, 1 oz chorizo, 1 oz pineapple, 1 oz corn, 4 oz rice
 Valle Escondido	Chalupa	355	30	22	12	E	2 oz refried beans
 Valle Escondido	Tostada	340	17	23	16	E	2 oz seasoned ground beef
 Valle Escondido	Chile Poblano (cheese)	400	20	30	14	E	6 oz stuffed pepper, 1 oz red sauce
 Valle Escondido	Tamale	235	22	12	10	E	5 oz tamale
-Valle Escondido	Cheese Enchilada	205	14	13	8	E	
+Valle Escondido	Cheese Enchilada	205	14	13	8	E	1 oz cheese
 Valle Escondido	Ground Beef Enchilada	215	14	13	11	E	2 oz seasoned ground beef
 Valle Escondido	Chicken Enchilada	210	14	9	18	E	2 oz shredded chicken
 Valle Escondido	Shredded Beef Enchilada	240	14	14	16	E	2 oz shredded beef
@@ -251,5 +254,85 @@ Valle Escondido	Sopapilla	390	50	20	4	E	3 oz fried pastry
 Valle Escondido	Sopapilla with Ice Cream	590	74	30	7	E	3 oz fried pastry, 3 oz ice cream
 Valle Escondido	Churros & Ice Cream	600	77	30	7	E	3 oz fried pastry, 3 oz ice cream
 Valle Escondido	Flan	220	34	6	7	E	5 oz flan
-Valle Escondido	Banana Chimichanga	655	94	27	8	E	4 oz banana, 2 oz flour tortilla, 3 oz ice cream
-Valle Escondido	Cheesecake Chimichanga	710	75	41	11	E	4 oz cheesecake, 2 oz flour tortilla
+Valle Escondido	Banana Chimichanga	655	94	27	8	E	4 oz banana, 2 oz flour tortilla, 1 oz cooking oil, 3 oz ice cream
+Valle Escondido	Cheesecake Chimichanga	710	75	41	11	E	4 oz cheesecake, 2 oz flour tortilla, 1 oz cooking oil
+Giulietta's	Bread Service, Classic	690	82	33	15	E	5 oz french bread, 1 oz olive oil
+Giulietta's	Whipped Ricotta	620	80	24	23	E	4 oz ricotta, 4 oz grilled bread
+Giulietta's	Beef Carpaccio	375	2	29	27	E	2 oz cooked filet, 1 oz aioli
+Giulietta's	Imported Burrata	685	17	59	23	E	4 oz burrata, 1 oz pesto, 3 oz tomatoes
+Giulietta's	Fritto Misto	825	38	62	27	E	5 oz fried calamari, 2 oz fried shrimp, 2 oz fried vegetables, 1 oz aioli
+Giulietta's	Lobster Arancini	630	49	38	22	E	6 oz risotto, 1 oz cooking oil, 2 oz lobster, 1 oz mascarpone
+Giulietta's	Caesar Salad	425	20	34	9	E	4 oz lettuce, 2 oz caesar dressing
+Giulietta's	Wedge alla Grigia	480	18	40	12	E	6 oz lettuce, 2 oz gorgonzola dressing, 1 oz bacon, 1 oz tomatoes
+Giulietta's	Rigatoni alla Vodka	745	93	29	25	E	9 oz pasta, 6 oz vodka sauce
+Giulietta's	Rigatoni alla Vodka with Chicken	990	93	37	67	E	9 oz pasta, 6 oz vodka sauce, 5 oz grilled chicken
+Giulietta's	Rigatoni alla Vodka with Shrimp	890	95	36	44	E	9 oz pasta, 6 oz vodka sauce, 4 oz grilled shrimp
+Giulietta's	Linguine al Limone	915	93	47	27	E	9 oz pasta, 1 oz butter, 1 oz olive oil, 1 oz ricotta
+Giulietta's	Linguine al Limone with Chicken	1160	93	55	68	E	9 oz pasta, 1 oz butter, 1 oz olive oil, 1 oz ricotta, 5 oz grilled chicken
+Giulietta's	Linguine al Limone with Shrimp	1055	95	54	46	E	9 oz pasta, 1 oz butter, 1 oz olive oil, 1 oz ricotta, 4 oz grilled shrimp
+Giulietta's	Lasagna Bolognese Rotolo	760	66	37	40	E	5 oz pasta, 5 oz bolognese, 3 oz bechamel, 2 oz mozzarella
+Giulietta's	Frutti di Mare	910	90	35	54	E	8 oz pasta, 1 oz clams, 2 oz mussels, 2 oz grilled shrimp, 2 oz calamari, 4 oz red sauce, 1 oz olive oil
+Giulietta's	Short Rib Tortelloni	925	56	58	43	E	6 oz pasta, 3 oz short rib, 2 oz ricotta, 1 oz butter
+Giulietta's	Filet Mignon (8 oz), steak only	370	0	18	52	E	6 oz cooked filet
+Giulietta's	Filet Mignon (8 oz) with Caesar and whipped potatoes	1250	55	86	66	E	6 oz cooked filet, 1 oz butter, 4 oz lettuce, 2 oz caesar dressing, 7 oz whipped potatoes, 1 oz mascarpone
+Giulietta's	Filet Mignon (8 oz) with Caesar and roasted potatoes	1095	61	65	68	E	6 oz cooked filet, 4 oz lettuce, 2 oz caesar dressing, 1 oz parmesan, 7 oz roasted potatoes
+Giulietta's	NY Strip (14 oz), steak only	750	0	46	81	E	11 oz cooked strip steak
+Giulietta's	NY Strip (14 oz) with Caesar and whipped potatoes	1630	55	114	95	E	11 oz cooked strip steak, 1 oz butter, 4 oz lettuce, 2 oz caesar dressing, 7 oz whipped potatoes, 1 oz mascarpone
+Giulietta's	NY Strip (14 oz) with Caesar and roasted potatoes	1475	61	93	97	E	11 oz cooked strip steak, 4 oz lettuce, 2 oz caesar dressing, 1 oz parmesan, 7 oz roasted potatoes
+Giulietta's	Delmonico Ribeye (16 oz), steak only	920	0	64	85	E	12 oz cooked ribeye
+Giulietta's	Delmonico Ribeye (16 oz) with Caesar and whipped potatoes	1805	55	132	99	E	12 oz cooked ribeye, 1 oz butter, 4 oz lettuce, 2 oz caesar dressing, 7 oz whipped potatoes, 1 oz mascarpone
+Giulietta's	Delmonico Ribeye (16 oz) with Caesar and roasted potatoes	1645	61	111	101	E	12 oz cooked ribeye, 4 oz lettuce, 2 oz caesar dressing, 1 oz parmesan, 7 oz roasted potatoes
+Giulietta's	Australian Wagyu NY Strip (12 oz), steak only	880	0	70	61	E	9 oz cooked wagyu
+Giulietta's	Australian Wagyu NY Strip (12 oz) with Caesar and whipped potatoes	1760	55	138	75	E	9 oz cooked wagyu, 1 oz butter, 4 oz lettuce, 2 oz caesar dressing, 7 oz whipped potatoes, 1 oz mascarpone
+Giulietta's	Australian Wagyu NY Strip (12 oz) with Caesar and roasted potatoes	1605	61	117	78	E	9 oz cooked wagyu, 4 oz lettuce, 2 oz caesar dressing, 1 oz parmesan, 7 oz roasted potatoes
+Giulietta's	Garlic Herb Butter	210	0	23	0	E	1 oz butter
+Giulietta's	Truffle Butter	210	0	23	0	E	1 oz butter
+Giulietta's	Italian Chimichurri	160	1	17	0	E	2 oz chimichurri
+Giulietta's	Green Peppercorn Sauce	115	3	11	1	E	2 oz cream sauce
+Giulietta's	Gorgonzola & Peppers	170	5	13	9	E	1 oz gorgonzola, 2 oz peppers and onions
+Giulietta's	Scampi	225	1	18	15	E	3 oz grilled shrimp, 1 oz butter
+Giulietta's	Chicken Parmigiana	920	90	36	58	E	8 oz breaded chicken with sauce and cheese, 6 oz pasta, 4 oz red sauce, 1 oz mozzarella
+Giulietta's	Chicken Marsala	925	38	52	71	E	7 oz grilled chicken, 4 oz marsala sauce, 2 oz mushrooms, 5 oz gnocchi, 1 oz butter
+Giulietta's	Faroe Island Salmon	985	52	59	61	E	6 oz salmon, 6 oz risotto, 3 oz broccolini
+Giulietta's	Amarone Braised Short Rib	1010	37	72	53	E	6 oz short rib, 7 oz polenta, 3 oz carrots, 2 oz demi-glace
+Giulietta's	Crispy Brussels Sprouts	445	33	30	17	E	6 oz brussels sprouts
+Giulietta's	Roasted Potatoes	305	41	13	8	E	7 oz roasted potatoes
+Giulietta's	Charred Broccolini	205	16	12	8	E	5 oz broccolini
+Giulietta's	Balsamic Roasted Mushrooms	230	18	15	6	E	6 oz mushrooms
+Giulietta's	Mascarpone Whipped Potatoes	460	35	34	5	E	7 oz whipped potatoes, 1 oz mascarpone
+Giulietta's	Verona Spritz	180	18	0	0	E	2 oz aperitivo, 1 oz blood orange juice, 3 oz prosecco
+Giulietta's	La Scala Spritz	190	17	0	0	E	1 oz liqueur, 3 oz prosecco
+Giulietta's	Juliet	215	21	0	0	E	2 oz gin, 1 oz berries, 1 oz lemon juice
+Giulietta's	La Dolce Mora	200	23	0	0	E	3 oz red wine, 1 oz liqueur, 1 oz berries, 1 oz lemon juice
+Giulietta's	Amalfi	225	13	0	0	E	1 oz liqueur, 2 oz rum, 1 oz vermouth, 2 oz soda water
+Giulietta's	Rosso Veronese	200	19	0	0	E	2 oz tequila, 1 oz blood orange juice, 1 oz lemon juice
+Giulietta's	Romeo's Negroni	190	11	0	0	E	1 oz gin, 1 oz campari, 1 oz vermouth
+Giulietta's	Nocino Old Fashioned	205	11	0	0	E	2 oz bourbon
+Giulietta's	Espresso Martini	220	11	4	1	E	2 oz vodka, 1 oz espresso, 1 oz cream liqueur
+Giulietta's	Bacio Amaro (no alcohol)	80	20	0	0	E	1 oz syrup, 4 oz soda water
+Giulietta's	Phony Negroni (no alcohol)	80	20	0	0	E	1 oz syrup, 4 oz soda water
+Giulietta's	Spritz Botanico (no alcohol)	50	13	0	0	E	5 oz soda water
+Giulietta's	Aperol Spritz-ish (no alcohol)	80	20	0	0	E	1 oz syrup, 5 oz soda water
+Giulietta's	Benton Lane Pinot Noir (6 oz glass)	150	5	0	0	E	6 oz red wine
+Giulietta's	Nino Negri Quadrio Valtellina Superiore (6 oz glass)	150	5	0	0	E	6 oz red wine
+Giulietta's	Vietti Tre Vigne Barbera d'Asti (6 oz glass)	150	5	0	0	E	6 oz red wine
+Giulietta's	Cecchi Chianti Classico (6 oz glass)	150	5	0	0	E	6 oz red wine
+Giulietta's	Pasqua Passimento Romeo & Juliet (6 oz glass)	150	5	0	0	E	6 oz red wine
+Giulietta's	Querciabella Mongrana Super Tuscan (6 oz glass)	150	5	0	0	E	6 oz red wine
+Giulietta's	Cusumano Nero d'Avola (6 oz glass)	150	5	0	0	E	6 oz red wine
+Giulietta's	Justin Cabernet Sauvignon (6 oz glass)	150	5	0	0	E	6 oz red wine
+Giulietta's	Terlato Pinot Grigio (6 oz glass)	145	5	0	0	E	6 oz white wine
+Giulietta's	Inama Soave Classico (6 oz glass)	145	5	0	0	E	6 oz white wine
+Giulietta's	Robert Mondavi Sauvignon Blanc (6 oz glass)	145	5	0	0	E	6 oz white wine
+Giulietta's	Villa Antinori Toscano Bianco (6 oz glass)	145	5	0	0	E	6 oz white wine
+Giulietta's	Daybreak White Blend (6 oz glass)	145	5	0	0	E	6 oz white wine
+Giulietta's	Cave de Lugny Charme Chardonnay (6 oz glass)	145	5	0	0	E	6 oz white wine
+Giulietta's	Freixenet Prosecco (6 oz glass)	145	5	0	0	E	6 oz prosecco
+Giulietta's	Saracco Moscato d'Asti (6 oz glass)	155	21	0	0	E	6 oz moscato
+Giulietta's	Pasqua 11 Minutes Rosé (6 oz glass)	145	7	0	1	E	6 oz rosé
+Giulietta's	Peroni	155	13	0	2	E	12 oz lager
+Giulietta's	Miller Lite	95	3	0	1	E	12 oz light beer
+Giulietta's	Michelob Ultra	95	3	0	1	E	12 oz light beer
+Giulietta's	Stella Artois	155	13	0	2	E	12 oz lager
+Giulietta's	Rhinegeist Truth	210	18	0	2	E	12 oz ipa
+Giulietta's	Quaff On! Hoosier Red Ale	180	16	0	2	E	12 oz red ale

@@ -116,7 +116,7 @@ The starting five don't publish nutrition, so their numbers are estimates. Publi
 
 Some restaurants' websites refuse anything but a person's browser. For those, the server looks for the menu on [Allmenus](https://www.allmenus.com) around Cincinnati and Bonita Springs, says so in the app, and
 goes back to the restaurant's own site as soon as it answers. Such a copy can be out of date. In the app, "Open its website and read it here" opens the site on the phone and sends its current menu to the server, which then keeps that one.
-Valle Escondido's menu comes with the app, because its site refuses servers. Its numbers are estimates of what the menu says is on each plate.
+The menus of Valle Escondido and Giulietta's come with the app, because their sites refuse servers. Their numbers are estimates of what the menu says is on each plate.
 
 To add a restaurant from the app, open Eat out and enter its website. The server looks through the site for nutrition and menu pages, PDFs included, and follows the
 restaurant from then on. Your own AI reads a menu piece by piece, which can take a while; the dishes it has so far can already be looked up, and it stops whenever someone logs a meal. Adding a website counts as one request toward `DAILY_LIMIT`. Links to devices on your home network are refused.

@@ -555,6 +555,39 @@ better|1|@Tacos de Camaron (3)
 better|1|@Extra Grilled Chicken
 say|Shrimp tacos in place of the two burritos
 say|Add a side of grilled chicken
+place|Giulietta's|estimates of what its menu says is on each plate
+swap|Chicken Parmigiana
+usual|1|@Chicken Parmigiana
+better|1|@Filet Mignon (8 oz), steak only
+better|1|~Caesar salad, no dressing or croutons;80;5;5;6
+better|1|@Charred Broccolini
+say|The 8 oz filet in place of the chicken and pasta
+say|Its Caesar salad without dressing or croutons
+say|Charred broccolini in place of the potatoes
+swap|Linguine al Limone with Chicken
+usual|1|@Linguine al Limone with Chicken
+better|1|~Chicken Marsala, no gnocchi;720;13;43;67
+better|1|@Balsamic Roasted Mushrooms
+say|Chicken Marsala in place of the linguine
+say|Balsamic mushrooms in place of its potato gnocchi
+swap|Delmonico Ribeye with Caesar and Potatoes
+usual|1|@Delmonico Ribeye (16 oz) with Caesar and whipped potatoes
+better|1|@NY Strip (14 oz), steak only
+better|1|@Scampi
+better|1|~Caesar salad, no dressing or croutons;80;5;5;6
+better|1|@Charred Broccolini
+say|The 14 oz NY strip in place of the ribeye
+say|Shrimp scampi and charred broccolini in place of the potatoes
+say|Caesar salad without dressing or croutons
+swap|Filet Mignon with Caesar and Potatoes
+usual|1|@Filet Mignon (8 oz) with Caesar and whipped potatoes
+better|1|@Filet Mignon (8 oz), steak only
+better|1|@Scampi
+better|1|~Caesar salad, no dressing or croutons;80;5;5;6
+better|1|@Charred Broccolini
+say|Charred broccolini in place of the potatoes
+say|Caesar salad without dressing or croutons
+say|Add the shrimp scampi for more protein
 place|*Mexican|USDA's typical restaurant foods
 swap|3 Cheese Enchiladas with Rice and Beans
 usual|1|%360;Restaurant, Mexican, cheese enchilada;3 cheese enchiladas

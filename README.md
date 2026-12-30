@@ -23,4 +23,5 @@ Higher-protein orders (`core/src/main/resources/swaps.txt`) use the nutrition gu
 chain guides on [Cheat Day Design](https://cheatdaydesign.com/fast-food-calculator/). Each one says where its numbers are from and which are estimated.
 Restaurants that don't publish numbers get swaps for their type of food, worked out from USDA's restaurant foods in usual portions.
 Valle Escondido's dishes are from its menu on [Allmenus](https://www.allmenus.com/oh/harrison/751047-valle-escondido-mexican-grill-ii/menu/); their numbers are estimates worked out from USDA foods.
+Giulietta's dishes and drinks are from its printed menu, estimated the same way.
 Barcode data comes from Open Food Facts (ODbL) and USDA. Exercise estimates use MET values.
