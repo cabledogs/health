@@ -244,15 +244,14 @@ fun EatOutScreen(m: AppModel) {
 
         m.restaurant?.let { r ->
             Heading(r.name)
-            val unknown = r.menu == null && r.results.isEmpty() && !r.fromWeb && r.dish.isNullOrEmpty()
             when {
-                unknown -> Text("That restaurant isn't on file. What kind of food do they serve?")
+                r.unknown -> Text("That restaurant isn't on file. What kind of food do they serve?")
                 r.results.isEmpty() && r.fromWeb -> Text("No menu found. Check the spelling or add the city.")
                 r.results.isEmpty() && r.dish.isNullOrEmpty() -> {}
                 r.results.isEmpty() -> Text("Nothing called \"${r.dish}\" was found there. Try one word, or leave the dish empty for the whole menu.")
                 r.dish == null && r.results.none { it.fits } -> Text("Nothing here fits that budget. These are the closest.")
             }
-            if (unknown) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+            if (r.unknown) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                 for (kind in listOf("Mexican", "Chinese", "Italian", "American")) AssistChip({ "${r.name} $kind".let { if (r.dish != null) m.findDishes(it, "") else m.findMeals(it, share) } }, { Text(kind) })
             }
             r.menu?.let { MenuNews(m, it, r.results.isEmpty()) }

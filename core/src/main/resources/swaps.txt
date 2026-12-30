@@ -2,6 +2,8 @@
 # place|menu name in restaurants.tsv|where the numbers are from
 # swap|what's usually ordered
 # usual or better|quantity|@item in restaurants.tsv, or name;kcal;carbs;fat;protein. A ~ in front means it's estimated.
+# usual or better|1|%grams;USDA food in foods.tsv;name to show
+# A place that starts with * is a type of food, for restaurants that don't publish numbers.
 # drink|size of the regular soda that a diet drink replaces
 # say|what to ask for
 place|Taco Bell|Cheat Day Design's Taco Bell guide, December 2026
@@ -245,6 +247,20 @@ better|1|@Carrots & Celery Sticks
 drink|MEDIUM
 say|5 grilled chicken dippers in place of the sandwich
 say|Carrots and celery in place of the fries, with no ranch
+swap|10 Boneless Wings and Fries
+usual|1|@10 Count Boneless Wings
+usual|1|@Crispy Battered French Fries (Regular)
+better|1|@5 count Grilled Chicken Dippers
+better|1|@Carrots & Celery Sticks
+say|5 grilled chicken dippers in place of the boneless wings, with dry rub or Buffalo sauce
+say|Carrots and celery in place of the fries, with no ranch
+swap|All-American Cheeseburger and Fries
+usual|1|@All-American Cheeseburger
+usual|1|@Crispy Battered French Fries (Regular)
+better|1|@All-American Single Cheeseburger
+better|1|@3 count Grilled Chicken Dippers
+say|The single cheeseburger in place of the double
+say|3 grilled chicken dippers in place of the fries
 place|Skyline Chili|Skyline's 2019 nutrition guide
 swap|Regular 3-Way
 usual|1|@3-Way-regular
@@ -271,6 +287,31 @@ better|1|@Green Beans
 drink|MEDIUM
 say|The Cobb Salad with dressing on the side
 say|Green beans in place of the fries
+swap|Country Chicken Bowl, Crispy
+usual|1|@Country Chicken Bowl, Crispy
+better|1|@Country Chicken Bowl, Grilled
+say|The same bowl with grilled chicken in place of crispy
+swap|Crispy Chicken Sandwich and Fries
+usual|1|@Crispy Chicken Sandwich
+usual|1|@French Fries
+better|1|@Grilled Chicken Breast Sandwich
+better|1|@Green Beans
+say|The grilled chicken breast sandwich
+say|Green beans in place of the fries
+say|No mayo cuts more
+swap|Country Fried Steak with Gravy
+usual|1|@Country Fried Steak w/ Gravy
+better|1|@Grilled Chicken Breast, Entree Only
+better|1|@Green Beans
+better|1|@Tossed Salad Side
+say|Grilled chicken breast in place of the fried steak
+say|Green beans and a tossed salad for your sides, dressing on the side
+swap|Farmers Omelette, Hash Browns and Toast
+usual|1|@Farmers Omelette w/ Hashbrowns & Toast
+better|1|@Western Omelette, Entree Only
+better|1|@Cottage Cheese
+say|The Western Omelette in place of the Farmers
+say|Cottage cheese in place of the hash browns and toast
 place|Cracker Barrel|Published menus
 swap|Country Fried Steak and Hashbrown Casserole
 usual|1|@Country Fried Steak
@@ -280,6 +321,19 @@ better|1|@Pinto Beans (Side)
 better|1|@Turnip Greens (Side)
 say|Grilled chicken tenderloins in place of the fried steak
 say|Pinto beans and turnip greens for your sides
+swap|Homestyle Chicken and Hashbrown Casserole
+usual|1|@Homestyle Chicken (fried, 2 pc)
+usual|1|@Loaded Hashbrown Casserole (Side)
+better|1|@Grilled Sirloin Steak (8 oz)
+better|1|@Turnip Greens (Side)
+say|The 8 oz grilled sirloin in place of the fried chicken
+say|Turnip greens in place of the casserole, and no biscuit
+swap|Sunrise Sampler
+usual|1|@Sunrise Sampler Breakfast
+better|1|@Country Ham Breakfast
+better|2|~Extra egg;70;0;5;6
+say|The Country Ham Breakfast in place of the Sampler
+say|2 extra eggs in place of grits, gravy and biscuits
 place|Red Lobster|Published menus
 swap|Popcorn Shrimp and Caesar Salad
 usual|1|@Crunchy Popcorn Shrimp
@@ -288,3 +342,379 @@ better|1|@Wood-Grilled Salmon
 better|1|@Broccoli (Side)
 say|Wood-grilled salmon in place of the fried shrimp
 say|Broccoli in place of the Caesar salad
+swap|Sailor's Platter and Caesar Salad
+usual|1|@Sailor's Platter (fried)
+usual|1|@Classic Caesar Salad (Side)
+better|1|@Live Maine Lobster (steamed, 1.25 lb)
+better|1|@Garlic Shrimp Scampi
+better|1|@Broccoli (Side)
+say|Steamed lobster and a garlic shrimp scampi in place of the fried platter
+say|Broccoli in place of the Caesar salad
+place|Applebee's|Published menus
+swap|Quesadilla Burger
+usual|1|@Quesadilla Burger
+better|1|@Cedar Grilled Lemon Chicken
+better|1|~Extra grilled chicken (about 3 oz);150;0;4.5;25
+say|Cedar Grilled Lemon Chicken in place of the burger
+say|Ask for extra grilled chicken
+swap|Double Crunch Shrimp
+usual|1|@Double Crunch Shrimp
+better|1|@Blackened Cajun Salmon
+say|Blackened Cajun Salmon in place of the fried shrimp
+swap|Classic Burger
+usual|1|@Classic Burger
+better|1|@Grilled Chicken Breast
+say|Grilled chicken breast in place of the burger
+say|Steamed broccoli if you're asked about a side
+swap|Oriental Chicken Salad
+usual|1|@Oriental Chicken Salad (Full)
+better|1|@Grilled Chicken Breast
+better|1|@Caesar Side Salad
+say|Grilled chicken with a side Caesar in place of the fried chicken salad
+say|Dressing on the side, which cuts more
+place|Chili's Grill & Bar|Published menus
+swap|Chicken Crispers
+usual|1|@Chicken Crispers (Original)
+better|1|@Chicken Fajitas
+better|1|~Extra grilled chicken (about 3 oz);150;0;4.5;25
+say|Chicken fajitas in place of the Crispers, with extra chicken
+say|Skip the tortillas, cheese and sour cream
+say|Eat it with the peppers, onions and salsa
+swap|Big Mouth Crispy Chicken Sandwich
+usual|1|@Big Mouth Crispy Chicken Sandwich
+better|1|@Grilled Chicken Salad
+better|1|~Extra grilled chicken (about 3 oz);150;0;4.5;25
+say|Grilled Chicken Salad in place of the sandwich
+say|Extra grilled chicken, and dressing on the side
+swap|Oldtimer with Cheese
+usual|1|@Oldtimer with Cheese
+better|1|@6 oz Sirloin with Grilled Avocado
+better|1|~Extra grilled chicken (about 3 oz);150;0;4.5;25
+say|6 oz Sirloin with Grilled Avocado in place of the burger
+say|Add a piece of grilled chicken
+place|Outback Steakhouse|Published menus
+swap|Grilled Salmon and Aussie Fries
+usual|1|@Perfectly Grilled Salmon
+usual|1|@Aussie Fries (Side)
+better|1|@Grilled Chicken on the Barbie
+better|1|@Steamed Broccoli (Side)
+say|Grilled Chicken on the Barbie in place of the salmon
+say|Steamed broccoli in place of the fries, with no butter
+swap|Alice Springs Chicken and Aussie Fries
+usual|1|@Alice Springs Chicken
+usual|1|@Aussie Fries (Side)
+better|1|@Grilled Chicken on the Barbie
+better|1|~Extra grilled chicken (about 3 oz);150;0;4.5;25
+better|1|@Steamed Broccoli (Side)
+say|Grilled Chicken on the Barbie, which leaves off the bacon, cheese and honey mustard
+say|Ask for extra grilled chicken
+say|Steamed broccoli in place of the fries, with no butter
+place|Olive Garden|Published menus
+swap|Chicken Alfredo and a Breadstick
+usual|1|@Chicken Alfredo
+usual|1|@Breadstick (1)
+better|1|@Chicken Margherita
+better|1|~Extra grilled chicken (about 3 oz);150;0;4.5;25
+better|1|@House Salad (no dressing)
+say|Chicken Margherita in place of the Alfredo, with extra grilled chicken
+say|Salad with the dressing on the side, and no breadstick
+swap|Chicken Parmigiana and a Breadstick
+usual|1|@Chicken Parmigiana
+usual|1|@Breadstick (1)
+better|1|@Chicken Margherita
+better|1|@House Salad (no dressing)
+better|1|@Minestrone Soup (Bowl)
+say|Chicken Margherita in place of the breaded chicken and pasta
+say|Salad with the dressing on the side, and minestrone in place of the breadstick
+swap|Tour of Italy and 2 Breadsticks
+usual|1|@Tour of Italy
+usual|2|@Breadstick (1)
+better|1|@Herb-Grilled Salmon
+better|1|~Extra grilled chicken (about 3 oz);150;0;4.5;25
+better|1|@House Salad (no dressing)
+say|Herb-Grilled Salmon in place of the Tour of Italy
+say|Add grilled chicken
+say|Salad with the dressing on the side, and no breadsticks
+place|IHOP|Published menus
+swap|3 Buttermilk Pancakes
+usual|1|@Original Buttermilk Pancakes (3 stack)
+better|1|@Simple & Fit 2-Egg Breakfast
+say|The Simple & Fit 2-Egg Breakfast in place of the pancakes
+swap|Original French Toast
+usual|1|@French Toast (Original, 3 slices)
+better|1|@Classic Omelette (Build Your Own - plain)
+better|1|@Fruit Bowl
+say|A build-your-own omelette with vegetables
+say|A fruit bowl in place of the pancakes or hash browns that come with it
+swap|Chicken & Waffles
+usual|1|@Chicken & Waffles
+better|1|@Classic Omelette (Build Your Own - plain)
+better|2|~Extra egg;70;0;5;6
+better|1|@Fruit Bowl
+say|A build-your-own omelette with 2 extra eggs
+say|A fruit bowl in place of the pancakes or hash browns that come with it
+swap|Crispy Chicken Strips
+usual|1|@Crispy Chicken Strips (4 pc)
+better|1|@Grilled Tilapia
+better|1|@Fruit Bowl
+say|Grilled tilapia in place of the strips
+say|A fruit bowl in place of the fries
+place|TGI Friday's|TGI Friday's nutrition guide
+swap|Cheeseburger and Fries
+usual|1|@Cheeseburger with Seasoned Fries
+better|1|@Grilled Salmon with Garlic-Butter Broccoli
+say|Grilled salmon with broccoli in place of the burger and fries
+swap|Crispy Chicken Sandwich and Fries
+usual|1|@Crispy Chicken Sandwich with Seasoned Fries
+better|1|@Grilled Salmon with Garlic-Butter Broccoli
+better|1|@Side House Salad
+say|Grilled salmon with broccoli in place of the sandwich
+say|A side house salad in place of the fries
+swap|5 Chicken Fingers, Fries and Coleslaw
+usual|1|@Crispy Chicken Fingers with Honey Mustard, Seasoned Fries and Coleslaw (5 ct)
+better|2|@Grilled Chicken Breast (1)
+better|1|@Garlic-Butter Broccoli
+say|Two plain grilled chicken breasts in place of the fingers
+say|Broccoli in place of the fries and coleslaw
+swap|Half-Rack of Ribs and Fries
+usual|1|@Fridays® Big Ribs Half-Rack with Seasoned Fries (Whiskey-Glaze)
+better|1|@Center-Cut Sirloin
+better|1|@Garlic-Butter Broccoli
+say|Center-cut sirloin in place of the ribs, with no glaze
+say|Broccoli in place of the fries
+place|Denny's|Denny's nutrition guide
+swap|Lumberjack Slam
+usual|1|@Lumberjack Slam® with white toast
+better|1|@Fit Slam®
+better|1|@Egg Whites (2)
+better|1|@Turkey Bacon Strips (4)
+say|The Fit Slam in place of the Lumberjack
+say|Add 2 egg whites and 4 strips of turkey bacon
+swap|Moons Over My Hammy and Hash Browns
+usual|1|@Moons Over My Hammy® with hash browns
+better|1|@Omelette, Egg White, Plain
+better|1|@Grilled Seasoned Chicken Breast
+say|An egg white omelette with any vegetables you like
+say|A grilled chicken breast in place of the hash browns and toast
+swap|Country-Fried Steak
+usual|1|@Country-Fried Steak with gravy and dinner bread
+better|1|@Sirloin Steak (8 oz) with dinner bread
+say|The 8 oz sirloin in place of the country-fried steak
+say|Leaving the dinner bread cuts more
+swap|Crispy Chicken Bacon Ranch Sandwich
+usual|1|@Crispy Chicken Bacon Ranch Sandwich
+better|2|@Grilled Seasoned Chicken Breast
+better|1|@Broccoli
+say|Two grilled seasoned chicken breasts in place of the sandwich
+say|Broccoli on the side
+place|The Cheesecake Factory|The Cheesecake Factory's nutrition guide
+swap|Fettuccini Alfredo with Chicken
+usual|1|@Fettuccini Alfredo with Chicken
+better|1|@SkinnyLicious® Chicken Pasta
+better|1|@Grilled Chicken
+say|The SkinnyLicious Chicken Pasta in place of the Alfredo
+say|Add a side of grilled chicken
+swap|Chinese Chicken Salad
+usual|1|@Chinese Chicken Salad
+better|1|@SkinnyLicious Grilled Chicken
+say|SkinnyLicious Grilled Chicken in place of the full-size salad
+swap|Old Fashioned Burger
+usual|1|@Old Fashioned Burger
+better|1|@Grilled Steak Medallions
+better|1|@Grilled Asparagus
+say|Grilled Steak Medallions in place of the burger
+say|Grilled asparagus in place of the fries
+swap|Crispy Chicken Costoletta
+usual|1|@Crispy Chicken Costoletta
+better|1|@SkinnyLicious Grilled Chicken
+better|1|@Grilled Chicken
+say|SkinnyLicious Grilled Chicken in place of the breaded chicken
+say|Add a side of grilled chicken
+place|*Mexican|USDA's typical restaurant foods
+swap|3 Cheese Enchiladas with Rice and Beans
+usual|1|%360;Restaurant, Mexican, cheese enchilada;3 cheese enchiladas
+usual|1|%150;Restaurant, Mexican, spanish rice;Rice
+usual|1|%130;Restaurant, Mexican, refried beans;Refried beans
+better|1|%200;Chicken breast, grilled without sauce, skin not eaten;Grilled fajita chicken
+better|1|%150;Peppers and onions, cooked, fat added;Peppers and onions
+better|1|%130;Restaurant, Mexican, refried beans;Refried beans
+better|1|%60;Salsa, pico de gallo;Pico de gallo
+say|Chicken fajitas in place of the enchiladas, without the tortillas
+say|Beans, and no rice
+say|Pico de gallo in place of the cheese and sour cream
+swap|3 Ground Beef Tacos with Chips and Salsa
+usual|1|%330;Restaurant, Mexican, soft taco with ground beef, cheese and lettuce;3 ground beef tacos
+usual|1|%60;Tortilla chips, plain;Chips
+usual|1|%60;Salsa, red;Salsa
+better|1|%150;Chicken breast, grilled without sauce, skin not eaten;Grilled chicken for 3 tacos
+better|1|%78;Tortilla, corn;3 corn tortillas
+better|1|%90;Salsa, pico de gallo;Pico de gallo
+say|3 grilled chicken tacos on soft corn tortillas
+say|Pico de gallo or salsa in place of the cheese and sour cream
+say|Ask them not to bring the chips
+swap|Cheese Quesadilla with Rice
+usual|1|%220;Restaurant, Mexican, cheese quesadilla;Cheese quesadilla
+usual|1|%150;Restaurant, Mexican, spanish rice;Rice
+better|1|%225;Shrimp, steamed or boiled;Grilled shrimp
+better|1|%150;Peppers and onions, cooked, fat added;Peppers and onions
+better|1|%130;Restaurant, Mexican, refried beans;Refried beans
+say|Shrimp fajitas in place of the quesadilla, without the tortillas
+say|Beans in place of the rice
+place|*Italian|USDA's typical restaurant foods
+swap|Chicken Alfredo and Garlic Bread
+usual|1|%280;Pasta, cooked;Fettuccine
+usual|1|%180;Alfredo sauce;Alfredo sauce
+usual|1|%120;Chicken breast, grilled without sauce, skin not eaten;Chicken
+usual|1|%50;Garlic bread, NFS;Garlic bread
+better|1|%225;Chicken breast, grilled without sauce, skin not eaten;Grilled chicken
+better|1|%125;Spaghetti sauce;Marinara
+better|1|%150;Broccoli, cooked, from restaurant;Broccoli
+say|Grilled chicken with marinara in place of the Alfredo
+say|Broccoli or another vegetable in place of the pasta
+say|No garlic bread
+swap|Chicken Parmesan with Spaghetti
+usual|1|%250;Restaurant, Italian, chicken parmesan without pasta;Chicken parmesan
+usual|1|%250;Restaurant, Italian, spaghetti with pomodoro sauce (no meat);Spaghetti
+better|1|%200;Chicken breast, grilled without sauce, skin not eaten;Grilled chicken
+better|1|%125;Spaghetti sauce;Marinara
+better|1|%150;Broccoli, cooked, from restaurant;Broccoli
+say|Grilled chicken in place of breaded, with marinara on top
+say|Broccoli or another vegetable in place of the spaghetti
+swap|Lasagna and Garlic Bread
+usual|1|%400;Restaurant, Italian, lasagna with meat;Lasagna
+usual|1|%50;Garlic bread, NFS;Garlic bread
+better|1|%225;Fish, salmon, NFS;Grilled salmon
+better|1|%150;Lettuce, salad with assorted vegetables including tomatoes and/or carrots, no dressing;Side salad, no dressing
+say|Grilled salmon in place of the lasagna
+say|A salad with the dressing on the side in place of the bread
+place|*Steakhouse|USDA's typical restaurant foods
+swap|Country Fried Steak and Mashed Potatoes
+usual|1|%225;Beef, steak, country fried;Country fried steak
+usual|1|%200;Potato, mashed, from restaurant;Mashed potatoes
+usual|1|%90;Gravy, NFS;Gravy
+better|1|%170;Restaurant, family style, sirloin steak;8 oz sirloin
+better|1|%150;Broccoli, cooked, from restaurant;Broccoli
+say|An 8 oz sirloin in place of the fried steak, with no butter on top
+say|Broccoli in place of the potatoes
+swap|Fried Chicken Tenders and Fries
+usual|1|%200;Restaurant, family style, chicken tenders;Chicken tenders
+usual|1|%170;Restaurant, family style, french fries;Fries
+better|1|%200;Chicken breast, grilled without sauce, skin not eaten;Grilled chicken
+better|1|%140;Green beans, cooked, from restaurant;Green beans
+say|Grilled chicken in place of the tenders
+say|Green beans in place of the fries
+say|Skip the rolls and butter
+swap|Bacon Cheeseburger and Fries
+usual|1|%280;Cheeseburger, NFS;Cheeseburger
+usual|1|%16;Bacon, NS as to type of meat, cooked;Bacon
+usual|1|%170;Restaurant, family style, french fries;Fries
+better|1|%225;Restaurant, family style, sirloin steak;10 oz sirloin
+better|1|%150;Lettuce, salad with assorted vegetables including tomatoes and/or carrots, no dressing;Side salad, no dressing
+say|A 10 oz sirloin in place of the burger
+say|A side salad with the dressing on the side in place of the fries
+place|*Seafood|USDA's typical restaurant foods
+swap|Fish and Chips
+usual|1|%250;Restaurant, family style, fish fillet, battered or breaded, fried;Fried fish
+usual|1|%170;Restaurant, family style, french fries;Fries
+better|1|%225;Fish, cod, grilled;Grilled or blackened white fish
+better|1|%150;Broccoli, cooked, from restaurant;Broccoli
+say|Grilled or blackened fish in place of fried
+say|A vegetable in place of the fries
+say|Lemon or cocktail sauce in place of tartar sauce
+swap|Fried Shrimp and Coleslaw
+usual|1|%225;Restaurant, family style, shrimp, breaded and fried;Fried shrimp
+usual|1|%120;Restaurant, family style, coleslaw;Coleslaw
+better|1|%225;Shrimp, steamed or boiled;Steamed or grilled shrimp
+better|1|%140;Green beans, cooked, from restaurant;Green beans
+say|Steamed or grilled shrimp in place of fried
+say|A vegetable in place of the coleslaw
+place|*Barbecue|USDA's typical restaurant foods
+swap|Pulled Pork Sandwich, Mac and Slaw
+usual|1|%150;Barbecue pork, with sauce;Pulled pork with sauce
+usual|1|%60;Roll, white, soft;Bun
+usual|1|%180;Macaroni or noodles with cheese;Mac and cheese
+usual|1|%120;Restaurant, family style, coleslaw;Coleslaw
+better|1|%200;Turkey, light or dark meat, smoked, skin not eaten;Smoked turkey
+better|1|%130;Baked beans from fast food / restaurant;Baked beans
+better|1|%140;Green beans, cooked, from restaurant;Green beans
+say|Smoked turkey, with no bun
+say|Baked beans and green beans for your sides
+say|Sauce on the side
+swap|Brisket Plate with Mac and Fries
+usual|1|%200;Barbecue beef, no sauce;Brisket
+usual|1|%180;Macaroni or noodles with cheese;Mac and cheese
+usual|1|%170;Restaurant, family style, french fries;Fries
+better|1|%260;Turkey, light or dark meat, smoked, skin not eaten;Smoked turkey
+better|1|%140;Green beans, cooked, from restaurant;Green beans
+better|1|%130;Baked beans from fast food / restaurant;Baked beans
+say|Smoked turkey or chicken without the skin in place of the brisket, with an extra scoop
+say|Green beans and baked beans for your sides
+say|Sauce on the side
+place|*Chinese|USDA's typical restaurant foods
+swap|General Tso's Chicken with Fried Rice
+usual|1|%270;Restaurant, Chinese, general tso's chicken;General Tso's chicken
+usual|1|%200;Restaurant, Chinese, fried rice, without meat;Fried rice
+better|1|%450;Restaurant, Chinese, chicken and vegetables;Chicken and vegetables
+better|1|%100;Chicken breast, grilled without sauce, skin not eaten;Extra chicken
+say|Chicken and vegetables in place of the fried chicken, with extra chicken
+say|No rice, or a small scoop of steamed rice
+say|Sauce on the side
+swap|Sweet and Sour Pork with Fried Rice
+usual|1|%270;Restaurant, Chinese, sweet and sour pork;Sweet and sour pork
+usual|1|%200;Restaurant, Chinese, fried rice, without meat;Fried rice
+better|1|%450;Restaurant, Chinese, beef and vegetables;Beef and vegetables
+better|1|%100;Rice, white, cooked, no added fat;Small scoop of steamed rice
+say|Beef and vegetables in place of the fried pork
+say|A small scoop of steamed rice in place of fried rice
+say|Sauce on the side
+place|*Breakfast|USDA's typical restaurant foods
+swap|Pancakes, Syrup and Sausage
+usual|1|%230;Pancakes, plain;3 pancakes
+usual|1|%60;Pancake syrup;Syrup
+usual|1|%50;Pork sausage;Sausage
+better|1|%180;Egg omelet or scrambled egg, NS as to fat;3-egg omelette
+better|1|%60;Canadian bacon, cooked;Canadian bacon or ham
+better|1|%150;Strawberries, raw;Fruit
+say|A 3-egg omelette with ham and vegetables in place of the pancakes
+say|Fruit in place of the hash browns and toast
+swap|Eggs, Bacon, Hash Browns and Toast
+usual|1|%110;Egg omelet or scrambled egg, NS as to fat;2 eggs
+usual|1|%24;Bacon, NS as to type of meat, cooked;3 strips of bacon
+usual|1|%150;Restaurant, family style, hash browns;Hash browns
+usual|1|%56;Bread, white, toasted;2 slices of toast
+better|1|%200;Egg, white, cooked, fat added;Egg white scramble
+better|1|%60;Canadian bacon, cooked;Canadian bacon or ham
+better|1|%150;Strawberries, raw;Fruit
+say|Egg whites in place of whole eggs, about 6 of them
+say|Canadian bacon or ham in place of the bacon
+say|Fruit in place of the hash browns and toast
+place|*American|USDA's typical restaurant foods
+swap|Cheeseburger and Fries
+usual|1|%280;Cheeseburger, NFS;Cheeseburger
+usual|1|%170;Restaurant, family style, french fries;Fries
+better|1|%200;Chicken breast, grilled without sauce, skin not eaten;Grilled chicken
+better|1|%150;Broccoli, cooked, from restaurant;Broccoli
+say|Grilled chicken in place of the burger
+say|A vegetable in place of the fries
+say|Mustard or hot sauce in place of mayo
+swap|Keep the Burger
+usual|1|%280;Cheeseburger, NFS;Cheeseburger
+usual|1|%170;Restaurant, family style, french fries;Fries
+better|1|%225;Beef, ground, patty;2 burger patties (1/3 lb each)
+better|1|%150;Lettuce, salad with assorted vegetables including tomatoes and/or carrots, no dressing;Side salad, no dressing
+say|A double burger with no bun, cheese or mayo, on lettuce
+say|A side salad with the dressing on the side in place of the fries
+swap|Chicken Tenders and Fries
+usual|1|%200;Restaurant, family style, chicken tenders;Chicken tenders
+usual|1|%170;Restaurant, family style, french fries;Fries
+better|1|%200;Chicken breast, grilled without sauce, skin not eaten;Grilled chicken
+better|1|%150;Lettuce, salad with assorted vegetables including tomatoes and/or carrots, no dressing;Side salad, no dressing
+say|Grilled chicken in place of the tenders
+say|A side salad with the dressing on the side in place of the fries
+swap|Fish and Chips
+usual|1|%250;Restaurant, family style, fish fillet, battered or breaded, fried;Fried fish
+usual|1|%170;Restaurant, family style, french fries;Fries
+better|1|%225;Fish, cod, grilled;Grilled or blackened white fish
+better|1|%150;Broccoli, cooked, from restaurant;Broccoli
+say|Grilled or blackened fish in place of fried
+say|A vegetable in place of the fries

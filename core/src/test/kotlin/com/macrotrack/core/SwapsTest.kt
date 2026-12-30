@@ -4,7 +4,7 @@ import kotlin.test.*
 
 class SwapsTest {
     @Test fun everySwapIsBetter() {
-        val all = Swaps.places.flatMap(Swaps::at); assertTrue(Swaps.places.size >= 25, "${Swaps.places.size}")
+        val all = Swaps.places.flatMap(Swaps::at) + Swaps.kinds.flatMap(Swaps::ofKind); assertEquals(all.size, all.map { it.place + it.name }.toSet().size); assertEquals(8, Swaps.kinds.size); assertTrue(Swaps.places.size >= 25, "${Swaps.places.size}")
         for (s in all) {
             println("${s.place}: ${s.name}: ${s.before.kcal.toInt()}/${s.before.protein.toInt()} -> ${s.after.kcal.toInt()}/${s.after.protein.toInt()}")
             assertTrue(s.after.kcal <= s.before.kcal * 0.9 && s.after.protein >= s.before.protein && s.say.isNotEmpty(), "${s.place} ${s.name}: ${s.before} -> ${s.after}")
@@ -15,6 +15,13 @@ class SwapsTest {
     @Test fun findsThePlace() {
         assertEquals("Taco Bell", Swaps.at("taco bell")[0].place); assertEquals("McDonald's", Swaps.at("mcdonalds")[0].place); assertEquals("Popeyes Louisiana Kitchen", Swaps.at("popeyes")[0].place)
         assertTrue(Swaps.at("The Square").isEmpty()); assertEquals("Big Mac Meal", Swaps.forMain("McDonald's", "Big Mac")?.name); assertNull(Swaps.forMain("McDonald's", "McChicken"))
+    }
+
+    @Test fun knowsTheKindOfFood() {
+        for ((n, k) in listOf("El Nopal" to "Mexican", "valle escondido" to "Mexican", "Giulietta's Italian Steakhouse" to "Steakhouse", "Texas Roadhouse" to "Steakhouse", "LongHorn Steakhouse" to "Steakhouse", "Zozo's Tavern" to "American",
+            "Bonefish Grill" to "Seafood", "Carrabba's Italian Grill" to "Italian", "City Barbeque" to "Barbecue", "Third and Main" to null, "Tousey House" to null, "The Square" to null, "Eli's" to null)) assertEquals(k, Swaps.kindOf(n), n)
+        for (n in listOf("El Nopal", "Texas Roadhouse", "Third and Main", "Tousey House")) assertTrue(Swaps.at(n).isEmpty(), n)
+        for (n in listOf("Applebee's", "chilis", "olive garden", "Outback", "IHOP", "Dennys", "TGI Fridays", "Cheesecake Factory", "Frisch's", "Red Lobster", "Cracker Barrel", "Buffalo Wild Wings")) assertTrue(Swaps.at(n).size >= 2, n)
     }
 
     @Test fun sides() {

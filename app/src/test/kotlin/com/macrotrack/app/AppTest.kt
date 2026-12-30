@@ -116,7 +116,7 @@ class AppTest {
         waitFor("That restaurant isn't on file. What kind of food do they serve?")
         shot("6b-unknown")
         rule.onNodeWithText("Mexican").performScrollTo().performClick()
-        waitFor("Corner Spot Mexican")
+        waitFor("Corner Spot Mexican"); rule.onNodeWithText("3 Cheese Enchiladas with Rice and Beans").assertExists()
         rule.onNodeWithText("Look up a dish").performScrollTo().performClick()
         rule.onNodeWithText("Restaurant").performScrollTo().performTextReplacement("Skyline")
         rule.onNodeWithText("Dish", substring = true).performTextInput("coney")
@@ -477,6 +477,15 @@ class AppTest {
         rule.onAllNodesWithText("Comes with", substring = true)[0].performScrollTo(); shot("55-side-swap"); rule.onAllNodesWithText(", saves ", substring = true)[0].performScrollTo().performClick(); until { m.overlay is Overlay.Review }; assertTrue("instead of" in m.drafts.single().name)
         // The combo builder offers it too.
         rule.runOnIdle { m.overlay = null; m.startCombo(ComboOrder("McDonald's", main = "Big Mac")) }; waitFor("More protein, fewer calories"); shot("56-combo-swap"); tap("Big Mac Meal"); tap("Log it"); until { m.overlay is Overlay.Review }; assertEquals("McCrispy Strips (4 pc), no sauce", m.drafts[0].name); assertEquals(null, m.combo)
+    }
+
+    @Test fun sitDownSwaps() {
+        val m = ready(); rule.runOnIdle { m.go(Tab.EAT_OUT) }; waitFor("Restaurant"); rule.onNodeWithText("Restaurant").performTextInput("applebees")
+        rule.onNodeWithText("Show 1 more").performScrollTo(); shot("57-sit-down"); tap("Show 1 more"); tap("Oriental Chicken Salad")
+        // A place with no numbers of its own gets the usual swaps for its kind of food, and the kind can be picked.
+        rule.onNodeWithText("applebees").performScrollTo().performTextReplacement("El Nopal"); tap("3 Cheese Enchiladas with Rice and Beans"); rule.onNodeWithText("How to order").performScrollTo(); shot("58-local-swap")
+        rule.onNodeWithText("El Nopal").performScrollTo().performTextReplacement("Tousey House"); rule.onNodeWithText("What kind of food do they serve?").performScrollTo(); tap("American"); tap("Cheeseburger and Fries"); tap("Log it")
+        until { m.overlay is Overlay.Review }; assertEquals(listOf("Grilled chicken", "Broccoli"), m.drafts.map { it.name })
     }
 
     @Test fun friends() {

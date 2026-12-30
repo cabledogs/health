@@ -97,6 +97,9 @@ object LocalFoods {
     /** The food called exactly [name] on USDA's list. */
     fun exact(name: String, item: SpokenItem): Food? = data.first.firstOrNull { it.name == name }?.let { food(it, item) }
 
+    /** What [grams] of a food has, going by its exact name on either of USDA's lists. */
+    internal fun weighed(name: String, grams: Double): Macros? = (data.first.firstOrNull { it.name == name } ?: data.second.firstOrNull { it.name == name })?.let { it.per100 * (grams / 100) }
+
     /** Loads the food list ahead of the first search. */
     fun warmUp() { data }
 
@@ -207,6 +210,7 @@ object LocalFoods {
     private val otherNames = mapOf("kentucky fried chicken" to "kfc", "mickey ds" to "mcdonalds", "fridays" to "tgi fridays", "bww" to "buffalo wild wings", "rallys" to "checkers", "international house of pancakes" to "ihop", "big boy" to "frischs big boy")
     /** What nearby places serve when their name doesn't say. */
     private val kinds = mapOf("El Nopal" to "mexican", "Valle Escondido" to "mexican")
+    internal fun kindOf(name: String): String? = kinds[find(name, kinds.keys) ?: find(name, kinds.keys, true)]
     private fun words(s: String) = s.lowercase().unaccented().replace(Regex("['’.-]"), "").split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() && it != "the" && it != "and" && it != "restaurant" }
 
     private val notChains = setOf("restaurant", "fast food", "fast foods", "pizza", "school lunch", "light ice cream", "yogurt parfait", "digiorno pizza")

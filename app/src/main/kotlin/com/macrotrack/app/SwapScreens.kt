@@ -17,7 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-private fun Food.line() = (if (quantity != 1.0) "${quantity.show()} × " else "") + name + (if (note != null) " (estimated)" else "")
+private fun Food.line() = (if (quantity != 1.0) "${quantity.show()} × " else "") + name + (if (note == "Estimated") " (estimated)" else "")
 
 /** One usual order and its higher-protein version. Tapping it shows how to order. */
 @Composable
@@ -37,19 +37,35 @@ internal fun SwapCard(s: OrderSwap, startOpen: Boolean = false, onLog: () -> Uni
             s.say.forEach { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text("•"); Text(it) } }
             Text("What you get", fontWeight = FontWeight.Medium)
             s.better.forEach { f -> Muted("${f.line()}: ${f.total.kcal.roundToInt()} cal, ${f.total.protein.roundToInt()} g protein") }
-            Muted((if (s.estimated) "The estimated parts aren't published by the restaurant. " else "") + "Numbers from ${s.source}. Menus vary by location.")
+            Muted(if (s.typical) "Based on usual restaurant portions and ${s.source}. This restaurant's own numbers will differ." else (if (s.estimated) "The estimated parts aren't published by the restaurant. " else "") + "Numbers from ${s.source}. Menus vary by location.")
             Button(onLog) { Text("Log it") }
         }
     }
 }
 
-/** Shown as soon as a chain is typed, since it needs no lookup. */
+/** Shown as soon as a restaurant is typed, since it needs no lookup. */
 @Composable
 internal fun OrderSwaps(m: AppModel, restaurant: String) {
-    val swaps = remember(restaurant) { if (restaurant.length < 3) emptyList() else Swaps.at(restaurant) }
-    if (swaps.isEmpty()) return
+    val name = restaurant.trim()
+    if (name.length < 3) return
+    val own = remember(name) { Swaps.at(name) }
+    // Chains without swaps have their own numbers, so typical ones would only confuse.
+    if (own.isEmpty() && remember(name) { LocalFoods.menu(name).isNotEmpty() }) return
+    // A search for a place that isn't on file asks what they serve, and the answer goes on the end of its name.
+    val looked = m.restaurant?.takeIf { it.name.startsWith(name, true) }
+    var chosen by rememberSaveable(name) { mutableStateOf<String?>(null) }
+    val picked = chosen ?: remember(name, looked?.name) { Swaps.kindOf(name) ?: looked?.let { Swaps.kindOf(it.name) } }
+    val asking = looked?.unknown == true
+    if (own.isEmpty() && picked == null && asking) return
+    var all by rememberSaveable(name) { mutableStateOf(false) }
     Heading("More protein, fewer calories")
-    swaps.forEach { s -> SwapCard(s) { m.useSwap(s) } }
+    if (own.isEmpty()) {
+        Muted(if (picked == null) "What kind of food do they serve?" else "Usual swaps for this kind of food. The numbers are typical, not this restaurant's own.")
+        if (!asking) Choices(Swaps.kinds, picked, { it ?: "" }) { chosen = it }
+    }
+    val swaps = own.ifEmpty { picked?.let(Swaps::ofKind).orEmpty() }
+    swaps.take(if (all) swaps.size else 3).forEach { s -> SwapCard(s) { m.useSwap(s) } }
+    if (!all && swaps.size > 3) TextButton({ all = true }) { Text("Show ${swaps.size - 3} more") }
 }
 
 /** What the sides at a restaurant can be swapped for. */

@@ -20,4 +20,5 @@ nutrition guides of Gold Star Chili and Skyline Chili, from [MenuStat](https://d
 Nutrition data: [HealthyFastFood](https://healthyfastfood.org).
 Higher-protein orders (`core/src/main/resources/swaps.txt`) use the nutrition guides of Arby's, Chick-fil-A and Subway, the menus above, and the
 chain guides on [Cheat Day Design](https://cheatdaydesign.com/fast-food-calculator/). Each one says where its numbers are from and which are estimated.
+Restaurants that don't publish numbers get swaps for their type of food, worked out from USDA's restaurant foods in usual portions.
 Barcode data comes from Open Food Facts (ODbL) and USDA. Exercise estimates use MET values.

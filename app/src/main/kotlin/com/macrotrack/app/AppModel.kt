@@ -91,7 +91,10 @@ data class RestaurantState(val name: String, val results: List<Suggestion>, val 
     /** Main dishes that fit as a whole meal, and whether dishes here can be had as one. */
     val combos: List<Suggestion> = emptyList(), val hasCombos: Boolean = false,
     /** News about a menu that the server reads from the restaurant's website. */
-    val menu: MenuInfo? = null, val budget: Macros? = null)
+    val menu: MenuInfo? = null, val budget: Macros? = null) {
+    /** Nothing is known about this place, so the user is asked what they serve. */
+    val unknown get() = menu == null && results.isEmpty() && !fromWeb && dish.isNullOrEmpty()
+}
 
 data class SiteToOpen(val name: String, val link: String)
 

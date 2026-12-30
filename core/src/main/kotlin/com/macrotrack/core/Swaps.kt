@@ -4,7 +4,9 @@ package com.macrotrack.core
 data class OrderSwap(val place: String, val name: String, val usual: List<Food>, val better: List<Food>, val say: List<String>, val source: String) {
     val before get() = usual.fold(Macros()) { a, f -> a + f.total }
     val after get() = better.fold(Macros()) { a, f -> a + f.total }
-    val estimated get() = better.any { it.note != null }
+    val estimated get() = better.any { it.note == "Estimated" }
+    /** Usual portions for a type of food, not one restaurant's own numbers. */
+    val typical get() = place.startsWith("*")
 }
 
 /** [dish] with its [side] replaced by [other]. */
@@ -18,7 +20,20 @@ data class SideSwap(val dish: Food, val side: Food, val other: Food) {
 
 object Swaps {
     private val all: List<OrderSwap> by lazy { Swaps::class.java.getResourceAsStream("/swaps.txt")!!.bufferedReader().useLines { read(it) } }
-    val places get() = all.map { it.place }.distinct()
+    val places get() = all.map { it.place }.distinct().filterNot { it.startsWith("*") }
+    /** Types of food with swaps for places that don't publish numbers. */
+    val kinds get() = all.filter { it.typical }.map { it.place.drop(1) }.distinct()
+    fun ofKind(kind: String) = all.filter { it.place == "*$kind" }
+
+    /** What a restaurant serves, when its name says or it's known. */
+    fun kindOf(restaurant: String): String? = LocalFoods.kindOf(restaurant)?.let { k -> kinds.firstOrNull { it.equals(k, true) } }
+        ?: names.firstOrNull { it.second.containsMatchIn(restaurant.lowercase().unaccented()) }?.first
+    private val names = listOf(
+        "Barbecue" to "\\b(bbq|b-b-q|barbe[cq]ue|smokehouse|ribs?|rib city|city barbeque)\\b", "Steakhouse" to "steak|roadhouse|chophouse|\\bchop house\\b",
+        "Mexican" to "mexican|mexico|cantina|taqueria|\\btacos?\\b|tequila|burrito|\\b(el|los|las) [a-z]+", "Chinese" to "chinese|china|\\bwok\\b|szechuan|hunan|dragon|mandarin|peking",
+        "Italian" to "ital|trattoria|ristorante|osteria|\\bpasta|carrabba|maggiano|buca di beppo", "Seafood" to "seafood|\\bfish|oyster|\\bcrab|lobster|shrimp|bonefish|\\bclam",
+        "Breakfast" to "breakfast|pancake|waffle|\\beggs?\\b|brunch|first watch|bob evans|perkins", "American" to "\\bamerican\\b|tavern|\\bpubs?\\b|\\bbar\\b|\\bgrille?\\b|sports|brew|ale ?house|diner|burger|ruby tuesday|red robin",
+    ).map { it.first to Regex(it.second) }
 
     fun at(restaurant: String): List<OrderSwap> {
         val place = LocalFoods.find(restaurant, places) ?: LocalFoods.find(restaurant, places, true) ?: return emptyList()
@@ -33,6 +48,7 @@ object Swaps {
         var menu = emptyList<Food>(); var place = ""; var source = ""
         fun food(quantity: String, what: String): Food {
             if (what.startsWith("@")) return menu.first { it.name == what.drop(1) }.copy(quantity = quantity.toDouble(), note = null)
+            if (what.startsWith("%")) what.drop(1).split(';').let { (g, usda, name) -> return Food(name, "about $g g", LocalFoods.weighed(usda, g.toDouble()) ?: error(usda), 1.0, source, "Typical numbers") }
             val (name, kcal, carbs, fat, protein) = what.split(';')
             return Food(name.removePrefix("~"), "1 item", Macros(kcal.toDouble(), carbs.toDouble(), fat.toDouble(), protein.toDouble()), quantity.toDouble(), source, if (name.startsWith("~")) "Estimated" else null)
         }
