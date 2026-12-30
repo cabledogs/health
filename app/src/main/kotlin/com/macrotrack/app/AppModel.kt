@@ -27,6 +27,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.ByteArrayOutputStream
 import java.time.DayOfWeek
+import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.temporal.TemporalAdjusters
@@ -174,6 +175,28 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             weights = withContext(Dispatchers.IO) { diary.weights() }
             days = withContext(Dispatchers.IO) { diary.days(LocalDate.now().minusDays(60)) }
             measured = profile?.let { Measured.from(days, it, LocalDate.now().toEpochDay(), eatBack) }
+        }
+    }
+
+    // ---- Backup ----
+
+    /** A backup that was opened and waits for a yes. */
+    var backupToRestore by mutableStateOf<BackupFile?>(null)
+
+    fun saveBackup(open: () -> java.io.OutputStream?) { viewModelScope.launch {
+        message = runCatching { withContext(Dispatchers.IO) { val data = Backup.write(diary, prefs); (open() ?: throw IOException()).use { it.write(data) } } }.fold({ "Backup saved" }, { "The backup couldn't be saved there. Try another folder." })
+    } }
+
+    fun openBackup(open: () -> java.io.InputStream?) { viewModelScope.launch {
+        runCatching { withContext(Dispatchers.IO) { (open() ?: throw IOException("That file couldn't be opened.")).use(Backup::read) } }.onSuccess { backupToRestore = it }.onFailure { message = it.message ?: "That file couldn't be opened." }
+    } }
+
+    /** [done] starts the app's screens over, since nearly everything on them has changed. */
+    fun restoreBackup(done: () -> Unit) {
+        val file = backupToRestore ?: return
+        backupToRestore = null
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { Backup.restore(file, diary, prefs) } }.onSuccess { done() }.onFailure { message = "That backup is damaged. Nothing was changed." }
         }
     }
 

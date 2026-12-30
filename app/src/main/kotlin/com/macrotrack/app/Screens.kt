@@ -442,6 +442,7 @@ fun GoalsScreen(m: AppModel) = Page("Goals") {
         DietPicker(m, old?.diet ?: diet) { diet = it; m.changeDiet(it) }
         AvoidPicker(m)
 
+        if (old == null) { Muted("Used MacroTrack before? Bring your diary and goals with you."); RestoreButton(m) }
         Heading(if (old == null) "About you" else "Update your details")
         Choices(listOf(false, true), m.metric, { if (it) "cm and kg" else "ft and lb" }, m::changeMetric)
         Choices(Sex.entries, sex, { it.label }) { sex = it }
@@ -480,6 +481,8 @@ fun GoalsScreen(m: AppModel) = Page("Goals") {
     Devices(m)
     HorizontalDivider()
     HomeServer(m)
+    HorizontalDivider()
+    BackupSection(m)
     HorizontalDivider()
     PrivacyLink()
 }

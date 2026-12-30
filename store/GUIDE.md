@@ -2,38 +2,39 @@
 
 Up to 100 people you list by email can install it. Nobody can find it by searching. Button names in Play Console change now and then, so look for the nearest match.
 
-## 1. Check the app ID
+## 1. Save a backup on every phone first
 
-Open https://play.google.com/store/apps/details?id=com.macrotrack.app in a browser. "Not found" is good: the ID looks free. If it shows an app, stop, because MacroTrack needs a different ID first. (Play makes the final check when you upload.)
+The app on Play has a new ID, `cloud.hurm.macrotrack`, because someone else has the first one. Phones treat it as a separate app, so the diary is moved with a backup file.
+
+1. Install `MacroTrack-old-update.apk` over the MacroTrack you have now. It keeps the diary and adds the backup button. The app is then called **MacroTrack (old)**.
+2. Open **Goals**, scroll to **Backup** and choose **Save a backup**. Pick a folder such as Downloads.
+
+Keep the old app until step 5 is done. Anything logged in it after the backup isn't in the file, so save a new backup right before you move.
 
 ## 2. Create the app
 
-1. Go to https://play.google.com/console and create a developer account. **Personal** is right for family use. Google checks your ID, which can take a few days.
-2. Choose **Create app**. Name: MacroTrack. Language: English (United States). Type: App. Free.
+In https://play.google.com/console choose **Create app**. Name: MacroTrack. Package name: `cloud.hurm.macrotrack`. Language: English (United States). Type: App. Free. Turn automatic protection off.
 
-## 3. Use the key the app already has
-
-Do this **before the first release goes out**. It lets Play update the copy that's already on your phones, so nobody loses their diary. If you accept Google's new key instead, everyone has to uninstall first, which deletes the diary on that phone.
+## 3. Upload
 
 1. Open **Test and release > Testing > Internal testing** and choose **Create new release**.
-2. Under app signing, choose **Change signing key**, then the option to export and upload a key **from a Java keystore**.
-3. Google gives you a file called `encryption_public_key.pem` and a small program, `pepk.jar`. On a computer with Java, put both next to `release.jks` (in MacroTrack-signing-key.zip) and run the command below. It asks for passwords; both are the `password=` line in `keystore.properties`, in the same zip.
+2. If it asks about app signing, let **Google make and keep the key**. That's the normal choice.
+3. Add `MacroTrack.aab`. Release notes: `First test release.` Save. Play lists anything it still wants, usually under **Policy and programs > App content**. The answers are below.
 
-```bash
-java -jar pepk.jar --keystore=release.jks --alias=macrotrack --output=output.zip --include-cert --rsa-aes-encryption --encryption-key-path=encryption_public_key.pem
-```
+Still keep `MacroTrack-signing-key.zip` safe. Play uses that key to check that later uploads come from you.
 
-If Google's page shows a slightly different command, use theirs. Then upload `output.zip`.
-
-## 4. Upload
-
-Add `MacroTrack.aab` to the release. Release notes: `First test release.` Save. Play lists anything it still wants, usually under **Policy and programs > App content**. The answers are below.
-
-## 5. Invite people
+## 4. Invite people
 
 On the **Testers** tab, make an email list with everyone's Google address and save it. Roll out the release, then copy the **join link** and send it to them. Each person opens it on their phone, accepts, and installs from Play. The first time, it can take a few hours to appear.
 
-**Check on one phone first.** Install from Play over the current app and see that the diary is still there. If Play says the app conflicts with the one installed, stop and don't uninstall: the key from step 3 wasn't used.
+## 5. Move the diary
+
+1. Open the new MacroTrack. On **Goals**, choose **Restore a backup** and pick the file.
+2. Check that your days, weight and goals are there.
+3. Sign in to the home server again, and connect watches and scales again if you use them.
+4. Only then uninstall **MacroTrack (old)**, and delete the backup file.
+
+From then on, updates come from Play. An app file installed by hand won't go over the Play one.
 
 ---
 

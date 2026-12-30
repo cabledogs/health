@@ -90,6 +90,7 @@ fun App(m: AppModel) {
         }
     }
     if (m.showHealthUse) HealthUse(m)
+    RestoreQuestion(m)
     m.recipeSite?.let { RecipeBrowser(m, it) }
     m.site?.let { SiteScreen(m, it) }
     SendToFriend(m)

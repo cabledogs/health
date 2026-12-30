@@ -18,6 +18,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.time.LocalDate
 
 /** Drives the real screens and database, and saves a picture of each to build/screens. */
 @RunWith(RobolectricTestRunner::class)
@@ -37,6 +38,29 @@ class AppTest {
         }
     }
     private fun waitFor(text: String) = rule.waitUntil(5000) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50)); rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+
+    @Test fun backups() {
+        val app = RuntimeEnvironment.getApplication() as Application; val diary = Store(app); val prefs = Prefs(app); val day = LocalDate.of(2026, 12, 29)
+        diary.saveFood(day, Food("Eggs \"over easy\" é", "2", Macros(140.5, 1.0, 10.0, 12.0), 1.5, "Me"), meal = Meal.BREAKFAST, at = 1_798_500_000_123); diary.saveFood(day, Food("Tea", "1 cup", Macros(2.0), source = "Me"))
+        diary.saveExercise(day, "Walk", 30.0, 120.0, 5L, "watch-1"); diary.saveWeight(day, 90.0, "scale"); diary.saveFast(FastEntry(0, 1000, null, 16)); diary.saveFast(FastEntry(0, 500, 900, 14))
+        prefs.profile = Profile(Sex.MALE, 40, 178.0, 90.0, 80.0, Activity.entries[1], 0.5, Diet.KETO); prefs.metric = true; prefs.burnGoal = 444; prefs.measured = 2345.0; prefs.advised = 9; prefs.notQuick = setOf("tea"); prefs.health = true; prefs.serverAddress = "server.example"; prefs.healthSkipped = setOf("w")
+        fun seen() = listOf(diary.foods(day), diary.exercises(day, day), diary.weights(), diary.fasts(), prefs.profile, prefs.metric, prefs.burnGoal, prefs.measured, prefs.advised, prefs.notQuick, prefs.serverAddress, prefs.healthSkipped)
+        val before = seen(); val data = Backup.write(diary, prefs)
+        // Anything done since is replaced, and connections are asked for again.
+        diary.saveFood(day, Food("Extra", "1", Macros(1.0), source = "Me")); diary.deleteWeight(day); prefs.profile = null; prefs.pantry = "rice"
+        Backup.restore(Backup.read(data.inputStream()), diary, prefs)
+        assertEquals(before, seen()); assertEquals("", prefs.pantry); assertEquals(false, prefs.health)
+        // Other files, newer backups and damaged ones change nothing.
+        for (bad in listOf("hello", "{}", """{"app":"Other","version":1,"made":"","tables":{},"settings":{}}""", data.decodeToString().replace("\"version\":4", "\"version\":99"))) assertTrue(runCatching { Backup.read(bad.byteInputStream()) }.exceptionOrNull() is java.io.IOException)
+        assertTrue(runCatching { Backup.restore(Backup.read("""{"app":"MacroTrack","version":4,"made":"","tables":{"food":[{"id":1}]},"settings":{}}""".byteInputStream()), diary, prefs) }.isFailure); assertEquals(before, seen())
+
+        val m = AppModel(app); rule.setContent { MacroTheme(m.accent, m.brightness) { App(m) } }; rule.runOnIdle { m.tab = Tab.GOALS }
+        rule.onNodeWithText("Save a backup").performScrollTo(); shot("59-backup")
+        val out = java.io.ByteArrayOutputStream(); rule.runOnIdle { m.saveBackup { out } }; waitFor("Backup saved"); assertEquals(before.first(), run { Backup.restore(Backup.read(out.toByteArray().inputStream()), diary, prefs); diary.foods(day) })
+        rule.runOnIdle { m.openBackup { "nope".byteInputStream() } }; rule.waitUntil(5000) { m.message?.contains("isn't a MacroTrack backup") == true || rule.onAllNodesWithText("That file isn't a MacroTrack backup.").fetchSemanticsNodes().isNotEmpty() }
+        rule.runOnIdle { m.openBackup { data.inputStream() } }; waitFor("2 foods in the diary"); shot("60-restore")
+        var done = false; rule.runOnIdle { m.restoreBackup { done = true } }; rule.waitUntil(5000) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); done }; assertNull(m.backupToRestore)
+    }
 
     @Test fun mainFlow() {
         val m = AppModel(RuntimeEnvironment.getApplication() as Application)

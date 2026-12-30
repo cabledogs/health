@@ -6,7 +6,7 @@ MacroTrack is a food, exercise and weight tracker. It has no ads, sells nothing,
 
 ## What stays on your phone
 
-Your food diary, goals, age, height, sex, weight, exercise, fasts, saved foods, meal plans and foods you avoid are stored on your phone. If your phone's own backup is on, they're part of that backup, which Google or your phone's maker runs. The sign-in for your home server is left out of the backup.
+Your food diary, goals, age, height, sex, weight, exercise, fasts, saved foods, meal plans and foods you avoid are stored on your phone. If your phone's own backup is on, they're part of that backup, which Google or your phone's maker runs. The sign-in for your home server is left out of the backup. You can also save a backup file yourself; it goes only where you choose to put it.
 
 ## Health Connect
 
@@ -43,7 +43,7 @@ MacroTrack doesn't sell data or share it for advertising.
 
 ## Deleting your data
 
-- **On the phone:** delete entries in the app, or uninstall it to delete everything. Copies in your phone's backup are managed in your phone's backup settings.
+- **On the phone:** delete entries in the app, or uninstall it to delete everything. Backup files you saved stay where you put them. Copies in your phone's backup are managed in your phone's backup settings.
 - **On a home server:** ask the person who runs it to remove your account. That deletes your account, friends and what you were sent.
 
 ## Children

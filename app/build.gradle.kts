@@ -15,11 +15,14 @@ android {
     namespace = "com.macrotrack.app"
     compileSdk = 36
     defaultConfig {
-        applicationId = "com.macrotrack.app"
+        // Someone else has the first ID on Google Play. Phones that have that copy get it once more, to save a backup from: gradle -PolderCopy
+        val older = providers.gradleProperty("olderCopy").isPresent
+        applicationId = if (older) "com.macrotrack.app" else "cloud.hurm.macrotrack"
+        manifestPlaceholders["label"] = if (older) "MacroTrack (old)" else "MacroTrack"
         minSdk = 26
         targetSdk = 36
-        versionCode = 26
-        versionName = "1.25"
+        versionCode = 27
+        versionName = "1.26"
         // Every current phone; leaves out emulator-only builds of the camera libraries.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }

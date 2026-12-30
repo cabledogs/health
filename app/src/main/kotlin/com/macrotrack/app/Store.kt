@@ -22,6 +22,11 @@ import com.macrotrack.core.Workout
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import java.security.KeyStore
 import java.time.LocalDate
 import java.time.LocalTime
@@ -58,7 +63,7 @@ data class FastEntry(val id: Long, val start: Long, val end: Long?, val goalHour
 /** [at] is when it started, if known, and [source] the watch's own id for it. */
 data class ExerciseEntry(val id: Long, val name: String, val minutes: Double, val kcal: Double, val at: Long? = null, val source: String? = null)
 
-class Store(context: Context) : SQLiteOpenHelper(context, "macrotrack.db", null, 4) {
+class Store(context: Context) : SQLiteOpenHelper(context, "macrotrack.db", null, VERSION) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE food(id INTEGER PRIMARY KEY, day INTEGER NOT NULL, name TEXT NOT NULL, serving TEXT NOT NULL, quantity REAL NOT NULL, kcal REAL NOT NULL, carbs REAL NOT NULL, fat REAL NOT NULL, protein REAL NOT NULL, source TEXT NOT NULL, meal INTEGER, at INTEGER)")
         db.execSQL("CREATE TABLE exercise(id INTEGER PRIMARY KEY, day INTEGER NOT NULL, name TEXT NOT NULL, minutes REAL NOT NULL, kcal REAL NOT NULL, at INTEGER, source TEXT)")
@@ -187,6 +192,29 @@ class Store(context: Context) : SQLiteOpenHelper(context, "macrotrack.db", null,
 
     fun firstWeight() = query("SELECT kg FROM weight ORDER BY day LIMIT 1") { it.getDouble(0) }.firstOrNull()
 
+    /** Every row of every table, for a backup. */
+    fun everything(): Map<String, List<Map<String, JsonElement>>> = TABLES.associateWith { t -> query("SELECT * FROM $t") { c ->
+        (0 until c.columnCount).filter { !c.isNull(it) }.associate { i -> c.getColumnName(i) to when (c.getType(i)) { Cursor.FIELD_TYPE_INTEGER -> JsonPrimitive(c.getLong(i)); Cursor.FIELD_TYPE_FLOAT -> JsonPrimitive(c.getDouble(i)); else -> JsonPrimitive(c.getString(i)) } }
+    } }
+
+    /** Swaps in the rows of a backup. If any doesn't fit, everything stays as it was. */
+    fun replaceEverything(tables: Map<String, List<Map<String, JsonElement>>>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for (t in TABLES) {
+                val columns = query("PRAGMA table_info($t)") { it.getString(1) }.toSet()
+                db.delete(t, null, null)
+                for (row in tables[t].orEmpty()) db.insertOrThrow(t, null, ContentValues().apply {
+                    for ((k, v) in row) if (k in columns) v.jsonPrimitive.let { p -> if (p.isString) put(k, p.content) else p.longOrNull?.let { put(k, it) } ?: p.doubleOrNull?.let { put(k, it) } }
+                })
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    companion object { const val VERSION = 4; private val TABLES = listOf("food", "exercise", "weight", "fast", "workout") }
+
     private fun <T> query(sql: String, vararg args: Long, map: (Cursor) -> T): List<T> =
         readableDatabase.rawQuery(sql, args.map { "$it" }.toTypedArray()).use { c -> buildList { while (c.moveToNext()) add(map(c)) } }
 }
@@ -246,6 +274,21 @@ class Prefs(context: Context) {
     var serverAddress get() = p.getString("server", null).orEmpty(); set(v) = p.edit { putString("server", v) }
     var serverUser get() = p.getString("serverUser", null).orEmpty(); set(v) = p.edit { putString("serverUser", v) }
     var serverToken get() = secret("serverToken"); set(v) = setSecret("serverToken", v)
+
+    /** For a backup. The sign-in is kept apart and isn't in it. */
+    fun everything(): Map<String, Setting> = p.all.mapNotNull { (k, v) -> when (v) {
+        is Boolean -> Setting(b = v); is Int -> Setting(i = v); is Long -> Setting(l = v); is Float -> Setting(f = v); is String -> Setting(s = v); is Set<*> -> Setting(set = v.map { "$it" }); else -> null
+    }?.let { k to it } }.toMap()
+
+    fun replaceEverything(settings: Map<String, Setting>) {
+        p.edit(commit = true) {
+            clear()
+            for ((k, v) in settings) { v.b?.let { putBoolean(k, it) }; v.i?.let { putInt(k, it) }; v.l?.let { putLong(k, it) }; v.f?.let { putFloat(k, it) }; v.s?.let { putString(k, it) }; v.set?.let { putStringSet(k, it.toSet()) } }
+            // The permission to read health data belongs to the app that made the backup, so it's asked for again.
+            putBoolean("health", false)
+        }
+        secrets.edit(commit = true) { clear() }
+    }
 
     /** The sign-in token is encrypted with a key that never leaves the phone's secure storage. */
     private fun key(): SecretKey {
