@@ -54,15 +54,18 @@ fun App(m: AppModel) {
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
-            if (m.overlay == null) NavigationBar {
-                Tab.entries.filter { it.inBar }.forEach { t ->
-                    if (t == Tab.EAT_OUT) Box(Modifier.weight(1f).align(Alignment.CenterVertically), Alignment.Center) {
-                        FloatingActionButton({ m.openAdd() }, shape = CircleShape, containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
-                            elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp)) { Icon(Icons.Default.Add, "Add food") }
+            if (m.overlay == null) Column {
+                if (m.tab == Tab.QUICK && m.picked.isNotEmpty()) FinishBar(m)
+                NavigationBar {
+                    Tab.entries.filter { it.inBar }.forEach { t ->
+                        if (t == Tab.EAT_OUT) Box(Modifier.weight(1f).align(Alignment.CenterVertically), Alignment.Center) {
+                            FloatingActionButton({ m.openAdd() }, shape = CircleShape, containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
+                                elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp)) { Icon(Icons.Default.Add, "Add food") }
+                        }
+                        NavigationBarItem(m.tab == t || t == Tab.TODAY && !m.tab.inBar, { m.go(t) }, label = { Text(t.label, maxLines = 1) }, icon = {
+                            Icon(when (t) { Tab.TODAY -> Icons.Default.Today; Tab.QUICK -> Icons.Default.Star; Tab.EAT_OUT -> Icons.Default.Restaurant; else -> Icons.Default.Flag }, null)
+                        })
                     }
-                    NavigationBarItem(m.tab == t || t == Tab.TODAY && !m.tab.inBar, { m.go(t) }, label = { Text(t.label, maxLines = 1) }, icon = {
-                        Icon(when (t) { Tab.TODAY -> Icons.Default.Today; Tab.QUICK -> Icons.Default.Star; Tab.EAT_OUT -> Icons.Default.Restaurant; else -> Icons.Default.Flag }, null)
-                    })
                 }
             }
         },

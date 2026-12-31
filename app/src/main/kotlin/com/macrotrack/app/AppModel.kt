@@ -34,6 +34,7 @@ import java.time.temporal.TemporalAdjusters
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.math.roundToInt
 
 /** The ones left out are opened from Today, so the bar has room for a big add button. */
 enum class Tab(val label: String, val inBar: Boolean = true) { TODAY("Today"), QUICK("Quick add"), EAT_OUT("Eat out"), GOALS("Setup"), EXERCISE("Exercise", false), WEIGHT("Weight", false), PLAN("Meal planner", false), ROUTINES("Workouts", false), FASTING("Fasting", false), FRIENDS("Friends", false) }
@@ -58,6 +59,9 @@ data class BrandChoice(val id: Long, val day: LocalDate, val food: Food, val opt
 data class Asking(val text: String, val day: LocalDate, val photos: List<Bitmap> = emptyList(), val meal: Meal = Meal.SNACKS)
 /** Foods the prompt or a quick add button just added, so they can be taken back. [text] is what was said. */
 data class Added(val day: LocalDate, val foods: List<Food>, val ids: List<Long>, val text: String? = null)
+
+/** A quick add button that was tapped, and the diary entries it made. */
+data class Picked(val item: QuickItem, val ids: List<Long>)
 
 /** ATTACH takes a photo to send along with the prompt. */
 enum class ScanMode { BARCODE, PHOTO, ATTACH }
@@ -209,7 +213,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     init { viewModelScope.launch(Dispatchers.Default) { LocalFoods.warmUp() } }
 
-    fun showDay(d: LocalDate) { if (!d.isAfter(LocalDate.now())) { day = d; forgetAdded(); refresh() } }
+    fun showDay(d: LocalDate) { if (!d.isAfter(LocalDate.now())) { day = d; picked = emptyList(); forgetAdded(); refresh() } }
 
     // ---- Adding food ----
 
@@ -219,7 +223,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun openAdd(m: Meal? = null) { meal = m; overlay = Overlay.Add }
     /** Moves between the tabs, forgetting half-made choices. */
-    fun go(t: Tab) { meal = null; tab = t }
+    fun go(t: Tab) { meal = null; tab = t; picked = emptyList() }
 
     /** What's typed in the prompt. It comes back when something goes wrong, so it can be sent again. */
     var prompt by mutableStateOf("")
@@ -331,9 +335,23 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val on = day; val at = mealNow
         viewModelScope.launch {
             val ids = withContext(Dispatchers.IO) { q.foods.map { diary.saveFood(on, it, meal = at) } }
-            forgetAdded(); added = Added(on, q.foods, ids); ate(on, q.foods)
+            picked = picked + Picked(q, ids); showPicked(on); ate(on, q.foods)
             refresh()
         }
+    }
+
+    /** What was tapped on the Quick add page since it was opened. It's already in the diary, so leaving without Finish loses nothing. */
+    var picked by mutableStateOf(emptyList<Picked>()); private set
+    private fun showPicked(on: LocalDate) { forgetAdded(); if (picked.isNotEmpty()) added = Added(on, picked.flatMap { it.item.foods }, picked.flatMap { it.ids }) }
+    fun undoPicked() {
+        val last = picked.lastOrNull() ?: return
+        picked = picked.dropLast(1); showPicked(day); planner.forget(last.ids)
+        change { last.ids.forEach { diary.delete("food", it) } }
+    }
+    /** Back to the day, where a card at the top shows what was added. */
+    fun finishPicking() {
+        val n = picked.size; val kcal = picked.sumOf { it.item.total.kcal }.roundToInt()
+        go(Tab.TODAY); message = "Added $n ${if (n == 1) "item" else "items"}, $kcal cal"
     }
 
     fun isQuick(name: String) = quick.any { it.name.equals(name, true) }

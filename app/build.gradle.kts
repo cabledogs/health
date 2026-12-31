@@ -21,8 +21,8 @@ android {
         manifestPlaceholders["label"] = if (older) "MacroTrack (old)" else "MacroTrack"
         minSdk = 26
         targetSdk = 36
-        versionCode = 30
-        versionName = "1.29"
+        versionCode = 31
+        versionName = "1.30"
         // Every current phone; leaves out emulator-only builds of the camera libraries.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }

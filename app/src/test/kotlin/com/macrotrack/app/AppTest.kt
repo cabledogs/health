@@ -271,7 +271,11 @@ class AppTest {
         rule.onNodeWithText(name).performScrollTo().performClick()
         until { m.state.foods.size == 2 }
         assertEquals(m.quick.single().total.kcal, m.state.eaten.kcal, 0.01)
-        rule.onNodeWithText("Undo").performScrollTo().performClick(); until { m.state.foods.isEmpty() }
+        // Each tap counts up, Undo takes back the last one, and Finish confirms on the main screen.
+        waitFor("1 item added"); rule.onAllNodesWithText(name).onFirst().performClick(); waitFor("2 items added"); until { m.state.foods.size == 4 }; rule.onNodeWithText("added 2 times", substring = true).assertExists(); shot("16b-picked")
+        rule.onNodeWithText("Undo").performClick(); waitFor("1 item added"); until { m.state.foods.size == 2 }
+        rule.onNodeWithText("Finish").performClick(); waitFor("Added 1 item,"); assertEquals(Tab.TODAY, m.tab); assertTrue(m.picked.isEmpty()); shot("16c-finished")
+        rule.onNodeWithText("Undo").performScrollTo().performClick(); until { m.state.foods.isEmpty() }; rule.runOnIdle { m.go(Tab.QUICK) }; rule.onNodeWithText("Finish").assertDoesNotExist()
         // Something eaten on two days shows up by itself, in the amount had last.
         val store = Store(app); val today = java.time.LocalDate.now()
         val egg = Food("Boiled egg", "1 egg", Macros(78.0, 0.6, 5.3, 6.3), 3.0, "USDA")

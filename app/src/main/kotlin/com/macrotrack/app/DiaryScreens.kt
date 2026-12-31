@@ -1,5 +1,6 @@
 package com.macrotrack.app
 
+import androidx.compose.foundation.BorderStroke
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -271,7 +272,6 @@ fun QuickScreen(m: AppModel) = Page("Quick add") {
     var making by rememberSaveable { mutableStateOf(false) }
     if (m.day != LocalDate.now()) Muted("Adding to ${dayName(m.day)}")
     MealPicker(m, m.mealNow)
-    JustAdded(m)
     if (editing && m.quick.isNotEmpty()) m.quick.forEach { q ->
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).clickable(onClickLabel = "Change") { m.editQuick(q) }.padding(vertical = 8.dp)) { Text(q.name); Muted("${q.total.kcal.roundToInt()} cal. Tap to change.") }
@@ -283,11 +283,12 @@ fun QuickScreen(m: AppModel) = Page("Quick add") {
         m.quick.chunked(2).forEach { pair ->
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(12.dp)) {
                 pair.forEach { q ->
-                    FilledTonalButton({ m.quickAdd(q) }, Modifier.weight(1f).fillMaxHeight(), shape = RoundedCornerShape(20.dp), contentPadding = PaddingValues(16.dp, 14.dp)) {
+                    val times = m.picked.count { it.item == q }
+                    FilledTonalButton({ m.quickAdd(q) }, Modifier.weight(1f).fillMaxHeight(), border = if (times > 0) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null, shape = RoundedCornerShape(20.dp), contentPadding = PaddingValues(16.dp, 14.dp)) {
                         Column(Modifier.fillMaxWidth()) {
                             val one = q.foods.singleOrNull()
                             Text(if (one != null && one.quantity != 1.0) "${one.quantity.show2()} × ${q.name}" else q.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                            Text("${q.total.kcal.roundToInt()} cal", style = MaterialTheme.typography.bodyMedium)
+                            Text("${q.total.kcal.roundToInt()} cal" + when (times) { 0 -> ""; 1 -> ", added"; else -> ", added $times times" }, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
@@ -307,6 +308,22 @@ fun QuickScreen(m: AppModel) = Page("Quick add") {
     } else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedButton({ making = true }) { Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("New button") }
         if (m.quick.isNotEmpty()) TextButton({ editing = !editing }) { Text(if (editing) "Done" else "Edit") }
+    }
+}
+
+/** Stays above the tabs while things are being picked, so it's always clear what has been added. */
+@Composable
+fun FinishBar(m: AppModel) {
+    val n = m.picked.size
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("$n ${if (n == 1) "item" else "items"} added", fontWeight = FontWeight.SemiBold)
+                Muted("${m.picked.sumOf { it.item.total.kcal }.roundToInt()} cal")
+            }
+            TextButton(m::undoPicked) { Text("Undo") }
+            Button(m::finishPicking) { Text("Finish") }
+        }
     }
 }
 
