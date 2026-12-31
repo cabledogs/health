@@ -52,6 +52,7 @@ MacroTrack keeps track of what you eat, how you move and what you weigh.
 - Get a daily goal from your height, weight, age and goal weight
 - See restaurant meals that fit what you have left, and ways to order more protein for fewer calories
 - Plan a week of meals with a grocery list and prep steps
+- Say what you have, and get recipes from popular recipe sites that use it
 - Tap once to add the things you have all the time
 - Log exercise, workouts, weight and fasts
 - Read workouts, steps and weight from Health Connect, if you choose to

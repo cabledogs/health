@@ -16,8 +16,8 @@ import java.util.concurrent.TimeUnit
 }
 
 /** Searches recipe sites that let apps search them and publish their ratings and nutrition. */
-class WebRecipes(http: OkHttpClient, private val sites: Map<String, String> = SITES) {
-    private val http = http.newBuilder().callTimeout(20, TimeUnit.SECONDS).build()
+class WebRecipes(http: OkHttpClient, internal val sites: Map<String, String> = SITES) {
+    internal val http: OkHttpClient = http.newBuilder().callTimeout(20, TimeUnit.SECONDS).build()
 
     /** [missing] are the sites that didn't answer. */
     class Found(val recipes: List<PlanIdea>, val missing: List<String>)
@@ -43,7 +43,7 @@ class WebRecipes(http: OkHttpClient, private val sites: Map<String, String> = SI
         } finally { pool.shutdownNow() }
     }
 
-    private fun links(base: String, text: String): List<String> {
+    internal fun links(base: String, text: String): List<String> {
         val url = "$base/wp-json/wp/v2/posts".toHttpUrl().newBuilder().addQueryParameter("search", text).addQueryParameter("orderby", "relevance").addQueryParameter("per_page", "8").addQueryParameter("_fields", "link").build()
         http.newCall(Request.Builder().url(url).header("User-Agent", RecipeReader.AGENT).build()).execute().use { r ->
             if (!r.isSuccessful) throw IOException("$url said ${r.code}")

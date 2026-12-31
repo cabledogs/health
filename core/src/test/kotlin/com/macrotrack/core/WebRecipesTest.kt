@@ -56,4 +56,24 @@ class WebRecipesTest {
         assertTrue(plan(3.0).groceries.last().aisle.endsWith("needed 2 times"))
         web.shutdown(); blocked.shutdown()
     }
+
+    @Test fun pantry() {
+        val h = Pantry.read("Rice, black beans and onions, no mushrooms"); assertEquals(listOf("rice", "black beans", "onions"), h.items); assertEquals(listOf("mushrooms"), h.no)
+        fun p(vararg food: String) = WebPage("https://x", "Site", rating = 4.9, ratings = 100, ingredients = food.toList())
+        assertEquals(listOf("onions"), Pantry.uses(p("1 yellow onion", "2 tbsp rice vinegar", "1/2 lb green beans"), h.items)); assertEquals(emptyList(), Pantry.uses(p("1 tbsp olive oil"), listOf("olive oil")))
+        assertFalse(Pantry.main("Chicken", "Beef stew", listOf("2 lb beef", "1 cup chicken broth"))); assertTrue(Pantry.main("chicken thighs", "Dinner", listOf("8 boneless chicken thighs")))
+        assertTrue(Pantry.main("Fish", "Salmon bowls", listOf("1 lb salmon"))); assertFalse(Pantry.main("Fish", "Pad Thai", listOf("2 tbsp fish sauce")))
+        assertFalse(Pantry.main("Eggs", "Meatloaf", listOf("1 egg"))); assertTrue(Pantry.main("Eggs", "Spinach Frittata", listOf("8 eggs")))
+        assertFalse(Pantry.main("Beans", "Roasted Green Beans", listOf("1 lb green beans"))); assertFalse(Pantry.main("Steak", "Pork Steak", listOf("4 pork steaks"))); assertTrue(Pantry.main("Steak", "Garlic Steak Bites", listOf("1 lb sirloin")))
+        assertEquals(listOf("chicken mexican", "chicken rice", "chicken black beans", "chicken onions", "chicken"), Pantry.searches(PlanRequest("Chicken", "Mexican", "Rice, black beans and onions, no mushrooms", "Dinner")))
+
+        val pages = mapOf("plain" to page("Roast Chicken", "5", 900, "1 chicken"), "rice" to page("Chicken and Rice", "4.8", 90, "1 lb chicken", "1 cup rice", "1 onion"), "shroom" to page("Mushroom Chicken", "5", 900, "chicken", "8 oz mushrooms", "rice"),
+            "soup" to page("Beef Soup", "5", 900, "beef", "chicken stock", "rice"), "low" to page("Bad Chicken Rice", "4.1", 900, "chicken", "rice"), "seen" to page("Seen Chicken", "5", 900, "chicken", "rice"))
+        val web = MockWebServer()
+        web.dispatcher = object : Dispatcher() { override fun dispatch(request: RecordedRequest): MockResponse { val u = request.requestUrl!!
+            return if (u.encodedPath.startsWith("/wp-json")) MockResponse().setBody("[" + pages.keys.joinToString { """{"link":"${web.url("/$it").newBuilder().scheme("https").build()}"}""" } + "]") else MockResponse().setBody(pages.getValue(u.encodedPath.drop(1))) } }
+        val http = OkHttpClient.Builder().addInterceptor { c -> c.proceed(c.request().let { it.newBuilder().url(it.url.newBuilder().scheme("http").build()).build() }) }.build()
+        val r = WebRecipes(http, mapOf("Site" to web.url("/").toString().trimEnd('/'))).fromPantry(PlanRequest("Chicken", "", "rice, onions, no mushrooms", "Dinner", Macros(500.0, 40.0, 20.0, 40.0), listOf("Seen Chicken")))
+        assertEquals(listOf("Chicken and Rice", "Roast Chicken"), r.recipes.map { it.name }); assertTrue(r.missing.isEmpty()); web.shutdown()
+    }
 }

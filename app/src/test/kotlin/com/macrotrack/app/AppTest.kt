@@ -371,7 +371,7 @@ class AppTest {
         rule.setContent { MacroTheme(m.accent, m.brightness) { App(m) } }
         fun until(ok: () -> Boolean) = rule.waitUntil(5000) { rule.waitForIdle(); ok() }
         fun tap(text: String) = rule.onNodeWithText(text).performScrollTo().performClick()
-        tap("Meal planner"); tap("Use what I have"); rule.onNodeWithText("Open Goals").assertExists(); rule.runOnIdle { m.go(Tab.TODAY) }
+        tap("Meal planner"); tap("Use what I have"); rule.onNodeWithText("Find recipes").assertExists(); rule.onNodeWithText("Have the AI make up a meal").assertDoesNotExist(); rule.runOnIdle { m.go(Tab.TODAY) }
         val asked = mutableListOf<PlanRequest>()
         fun f(n: String, s: String, k: Double, p: Double) = Food(n, s, Macros(k, 20.0, 8.0, p), source = "USDA")
         m.askPlan = { r -> asked += r; listOf(PlanIdea(if (r.seen.isEmpty()) "Chicken burrito bowl" else "Chicken tacos", listOf(f("Chicken breast", "5 oz", 228.0, 42.0), f("Rice, white, cooked", "1 cup", 210.0, 4.0)), listOf("Season and cook the chicken.", "Serve it over the rice."), listOf("salsa"))) }
@@ -379,12 +379,20 @@ class AppTest {
         tap("Meal planner"); tap("Chicken"); tap("Mexican"); tap("Dinner")
         rule.onNodeWithText("Ingredients").performScrollTo().performTextInput("rice, black beans")
         shot("22-planner")
-        tap("Get meal ideas"); waitFor("Chicken burrito bowl")
+        // Recipes from real sites come first, and the ones using what's there say so.
+        fun web(n: String, vararg food: String) = PlanIdea(n, listOf(f(n, "1 serving", 620.0, 48.0)), page = WebPage("https://x.example/$n", "Skinnytaste", null, 4.9, 310, 35, 4.0, food.toList()))
+        var wanted: PlanRequest? = null
+        m.searchPantry = { r, news -> wanted = r; val l = listOf(web("One Pot Mexican Chicken", "1 lb chicken breast", "1 cup long grain rice", "1 can black beans")) + (1..7).map { web("Chicken dish $it", "chicken") }; news(l.take(1)); WebRecipes.Found(l, listOf("Well Plated")) }
+        tap("Find recipes"); waitFor("One Pot Mexican Chicken"); waitFor("Uses your rice, black beans"); waitFor("Well Plated didn't answer."); assertEquals(listOf("Chicken", "Mexican", "rice, black beans", "Dinner"), wanted!!.let { listOf(it.protein, it.cuisine, it.have, it.meal) }); assertTrue(asked.isEmpty())
+        rule.onNodeWithText("One Pot Mexican Chicken").performScrollTo(); shot("22b-pantry")
+        rule.onNodeWithText("Chicken dish 7").assertDoesNotExist(); tap("More recipes"); rule.onNodeWithText("Chicken dish 7").assertExists()
+        m.searchPantry = { _, _ -> WebRecipes.Found(emptyList(), WebRecipes.SITES.keys.toList()) }; tap("Find recipes"); waitFor("The recipe sites didn't answer. Check your connection.")
+        tap("Have the AI make up a meal"); waitFor("Chicken burrito bowl")
         asked.single().let { assertEquals(listOf("Chicken", "Mexican", "rice, black beans", "Dinner"), listOf(it.protein, it.cuisine, it.have, it.meal)); assertEquals(m.target!!.kcal * 0.35, it.budget.kcal, 0.1) }
         tap("Show recipe"); rule.onNodeWithText("Cook poultry to 165°F inside.").performScrollTo().assertExists()
         shot("23-ideas")
         rule.onNodeWithContentDescription("Save Chicken burrito bowl").performScrollTo().performClick()
-        tap("More ideas"); waitFor("Chicken tacos"); assertEquals(listOf("Chicken burrito bowl"), asked[1].seen)
+        tap("More made-up meals"); waitFor("Chicken tacos"); assertEquals(listOf("Chicken burrito bowl"), asked[1].seen)
         rule.onAllNodesWithText("Log it")[1].performScrollTo().performClick(); waitFor("Check and add"); tap("Add to diary")
         until { m.state.foods.size == 2 }; assertEquals(438.0, m.state.eaten.kcal, 0.01); assertTrue(m.state.foods.all { it.meal == Meal.DINNER })
         AppModel(app).let { assertEquals("Chicken burrito bowl", it.keptIdeas.single().name); assertEquals("rice, black beans", it.planHave) }

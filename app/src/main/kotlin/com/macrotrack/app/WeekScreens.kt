@@ -277,7 +277,7 @@ private fun ColumnScope.RecipesPage(m: AppModel) {
 }
 
 @Composable
-private fun RecipeCard(m: AppModel, i: PlanIdea, r: BookRecipe?) = key(i.page?.link ?: i.name) {
+internal fun RecipeCard(m: AppModel, i: PlanIdea, r: BookRecipe?, note: String? = null) = key(i.page?.link ?: i.name) {
     var open by rememberSaveable { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     val kept = m.keptIdeas.any { it.name == i.name }
@@ -290,6 +290,7 @@ private fun RecipeCard(m: AppModel, i: PlanIdea, r: BookRecipe?) = key(i.page?.l
                 i.page?.let { Stars(it) }
                 Text(i.total.inWords())
                 i.page?.let { p -> Muted(listOfNotNull(p.site, p.minutes?.let { "$it min" }, "${p.ingredients.size} ingredients").joinToString()) }
+                if (note != null) Text(note, color = MaterialTheme.colorScheme.primary)
                 if (r != null) Muted("${r.minutes} min, ${r.cuisine}" + if (r.keeps >= 3) ", good for meal prep" else "")
             }
             IconButton({ m.keepIdea(i) }) { Icon(if (kept) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, if (kept) "Remove ${i.name} from saved" else "Save ${i.name}", tint = MaterialTheme.colorScheme.primary) }

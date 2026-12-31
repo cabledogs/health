@@ -36,7 +36,6 @@ private val cuisines = listOf("American", "Southern", "Mexican", "Italian", "Asi
 
 @Composable
 internal fun ColumnScope.IdeasPage(m: AppModel) {
-    if (!m.canPlan) { Muted("Your home server thinks up the meals. Sign in to it under Goals to use the planner."); Button({ m.go(Tab.GOALS) }) { Text("Open Goals") }; return }
     Heading("What protein do you have?")
     OutlinedTextField(m.planProtein, { m.planProtein = it }, Modifier.fillMaxWidth(), label = { Text("Protein") }, placeholder = { Text("Chicken thighs") }, singleLine = true, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
     val diet = m.profile?.diet ?: Diet.BALANCED
@@ -53,14 +52,21 @@ internal fun ColumnScope.IdeasPage(m: AppModel) {
     Choices(Meal.entries, meal, { it.label }) { m.planMeal = it }
     val budget = m.planBudget(meal)
     if (budget != null) Muted("Aiming for about ${budget.kcal.roundToInt()} calories, ${budget.protein.roundToInt()} g protein, ${budget.carbs.roundToInt()} g carbs and ${budget.fat.roundToInt()} g fat" + if (diet == Diet.BALANCED) "." else ", for your ${diet.label} diet.")
-    Button({ m.findIdeas() }, Modifier.fillMaxWidth(), enabled = m.planProtein.isNotBlank()) { Text("Get meal ideas") }
+    var shown by remember(m.pantryItems, m.pantryBusy) { mutableIntStateOf(6) }
+    Button(m::findPantry, Modifier.fillMaxWidth(), enabled = m.planProtein.isNotBlank() && !m.pantryBusy) { Text(if (m.pantryBusy) "Searching recipe sites" else "Find recipes") }
+    if (m.pantryBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    m.pantryWeb.take(shown).forEach { i -> val used = Pantry.uses(i.page!!, m.pantryItems); RecipeCard(m, i, null, if (used.isEmpty()) null else "Uses your ${used.joinToString()}") }
+    if (m.pantryWeb.size > shown) OutlinedButton({ shown += 6 }, Modifier.fillMaxWidth()) { Text("More recipes") }
+    m.pantryNote?.let { Muted(it) }
+    if (m.canPlan && m.ideas.isEmpty()) OutlinedButton({ m.findIdeas() }, Modifier.fillMaxWidth(), enabled = m.planProtein.isNotBlank()) { Text("Have the AI make up a meal") }
+    if (m.ideas.isNotEmpty()) Heading("Made up by the AI")
     m.ideas.forEach { IdeaCard(m, it, budget) }
     if (m.ideas.isNotEmpty()) {
-        OutlinedButton({ m.findIdeas(more = true) }, Modifier.fillMaxWidth(), enabled = m.planProtein.isNotBlank()) { Text("More ideas") }
+        OutlinedButton({ m.findIdeas(more = true) }, Modifier.fillMaxWidth(), enabled = m.planProtein.isNotBlank()) { Text("More made-up meals") }
         Muted("Amounts are for one serving. Nutrition is estimated from USDA's numbers for each ingredient. Check the ingredients yourself if you have an allergy.")
     }
     val kept = m.keptIdeas.filter { k -> m.ideas.none { it.name == k.name } }
-    if (kept.isNotEmpty()) { Heading("Saved meals"); kept.forEach { IdeaCard(m, it, budget) } }
+    if (kept.isNotEmpty()) { Heading("Saved meals"); kept.forEach { if (it.page != null) RecipeCard(m, it, null) else IdeaCard(m, it, budget) } }
 }
 
 @Composable

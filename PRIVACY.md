@@ -24,7 +24,7 @@ The camera is used for barcodes, food labels and photos of food. Barcodes and te
 
 **Food lookups.** The barcode or words you look up go to [Open Food Facts](https://world.openfoodfacts.org/privacy) and, for barcodes, also to the US Department of Agriculture's [FoodData Central](https://fdc.nal.usda.gov/).
 
-**Recipes.** Searching for recipes sends your search words to recipe websites, and opening one loads its page and pictures from that site. Those sites, including Google and Allrecipes when you open them in the app, may use cookies under their own policies.
+**Recipes.** Searching for recipes, or for what to make with what you have, sends your search words to recipe websites, and opening one loads its page and pictures from that site. Those sites, including Google and Allrecipes when you open them in the app, may use cookies under their own policies.
 
 **A home server, only if you sign in to one.** MacroTrack can use a server that a person you know runs at home. That person controls it. It receives, over an encrypted connection:
 

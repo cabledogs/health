@@ -797,6 +797,38 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Recipes from the web for what's in the kitchen, best match first. */
+    var pantryWeb by mutableStateOf(emptyList<PlanIdea>()); private set
+    var pantryBusy by mutableStateOf(false); private set
+    var pantryNote by mutableStateOf<String?>(null); private set
+    /** What was said to be there when [pantryWeb] was found. */
+    var pantryItems by mutableStateOf(emptyList<String>()); private set
+    private var pantryJob: Job? = null
+    /** Replaced in tests. */
+    internal var searchPantry: (PlanRequest, (List<PlanIdea>) -> Unit) -> WebRecipes.Found = { r, news -> webRecipes.fromPantry(r, news) }
+    fun findPantry() {
+        if (planProtein.isBlank()) { message = "Say what protein you have first."; return }
+        prefs.pantry = planHave
+        val meal = planMeal ?: mealNow
+        val r = PlanRequest(planProtein.trim(), planCuisine.trim(), planHave.trim(), meal.label, planBudget(meal) ?: Macros(), emptyList(), profile?.diet ?: Diet.BALANCED, planner.avoided)
+        pantryJob?.cancel(); pantryWeb = emptyList(); pantryNote = null; pantryItems = Pantry.read(r.have).items; pantryBusy = true
+        pantryJob = viewModelScope.launch {
+            val mine = coroutineContext[Job]
+            try {
+                val f = withContext(Dispatchers.IO) { runInterruptible { searchPantry(r) { l -> viewModelScope.launch { if (pantryJob === mine && pantryBusy) pantryWeb = l } } } }
+                pantryWeb = f.recipes
+                pantryNote = when {
+                    f.missing.size == WebRecipes.SITES.size -> "The recipe sites didn't answer. Check your connection."
+                    f.recipes.isEmpty() -> "Nothing rated ${WebRecipes.GOOD} or higher fits. Try a simpler protein, such as chicken, or another kind of food."
+                    f.missing.isNotEmpty() -> "${f.missing.joinToString()} didn't answer."
+                    else -> null
+                }
+                pantryBusy = false
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { pantryBusy = false; pantryNote = "The search didn't work. Try again." }
+        }
+    }
+
     /** Asks the AI for recipes that aren't in the cookbook. */
     fun findRecipes() {
         val p = planner; val meal = p.meal?.let { Meal.entries[it] } ?: mealNow
